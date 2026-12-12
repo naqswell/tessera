@@ -6,6 +6,14 @@ A small integration module for a native [Plannotator](https://github.com/backnot
 
 Start with [installation and removal](docs/installation.md). Manual review works without an agent or Neovim; connect a selected harness only when agent feedback is needed. For the editor combination, see [install together or separately](docs/install-together.md).
 
+| Goal | Start here | What to expect |
+| --- | --- | --- |
+| Inspect local changes | [Manual CLI](docs/manual-review.md) | `pln uncommitted` opens a browser review from the current worktree. |
+| Comment in Neovim | [Editor notes](docs/editor-notes.md) | Use Tessera Neovim and the Review runtime. Save drafts without sending. |
+| Send feedback | [Recipient setup](docs/manual-feedback.md) | Explicitly select a connected session for this worktree. |
+| Review the last iteration | [Last Turn](docs/last-turn.md) | Requires an assignment and an opt-in capture adapter. |
+| Update or remove | [Update and rollback](docs/installation.md#update-and-rollback) | Keep the checkout while the command links depend on it. |
+
 ## Installation
 
 Clone this independent module into a persistent directory, then install the optional manual command:
@@ -22,12 +30,28 @@ sh scripts/install.sh
 # Add --with-rex only when Rex browser routing is selected.
 ```
 
-Open a new zsh terminal after installation (or source your own startup file once), then run:
+Open a new zsh terminal after installation (or source your own startup file once).
+Check that the wrapper and runtime are on your PATH:
 
 ```sh
+command -v pln
+command -v tessera-review
 pln --help
-pln uncommitted         # From the intended worktree
 ```
+
+For a first browser review, switch to the project you want to inspect,
+not the installer checkout. Replace the example path with your worktree:
+
+```sh
+cd /path/to/your/project
+git status --short
+pln uncommitted
+```
+
+Check the files shown against the worktree you selected. Dismiss the
+review to finish without sending feedback. The installer does not configure
+an agent or install Neovim. For the editor, see the
+[combined setup](docs/install-together.md#install-together).
 
 Python 3 is required for preserving native JSON settings. Rust/rustup builds the native Tessera runtime during source installation. Neovim, Rex and agent authentication are not required. With Rex selected, its existing CLI is also required. See [manual worktree review](docs/manual-review.md) for existing shells, comparison modes and feedback ownership.
 
@@ -35,8 +59,8 @@ Use [ordinary review and Send Feedback](docs/manual-feedback.md). Choose a conne
 
 Neovim can also draft [editor notes](docs/editor-notes.md) on ordinary files
 and either side of a diff, including deleted lines and selected commits. Saving
-is local; **Notes** shows the drafts and **Send N** delivers one task-scoped
-batch to the same assigned agent through native Inbox. **Code changed** keeps an
+is local; **Drafts** shows the notes. Check the included comments and
+recipient before choosing **Send N notes**. **Code changed** keeps an
 old anchor visible instead of moving or discarding it. Plannotator remains
 untouched and browser drafts stay independent.
 

@@ -1,5 +1,11 @@
 # Working on Tessera Review
 
+For user-visible changes, review the root and plugin READMEs, setup, update
+and removal steps, examples and affected contracts together. State which
+checkout supplies each optional capability. Check links and commands using
+the proposed release contents, without assuming sibling repositories or
+private configuration. Distinguish local verification from remote publication.
+
 Read `GLOSSARY.md`, `docs/requirements.md`, and `docs/architecture.md` before changing behavior. All repository content and CLI messages must be in English. Generated prompts, templates and control messages must also be in English. Preserve user-supplied comments in their original language; do not translate them as part of dispatch.
 
 Prefer supported upstream interfaces and maintained dependencies. Do not patch Plannotator or agent source code. Keep machine paths, credentials, hostnames, and network settings out of tracked files.

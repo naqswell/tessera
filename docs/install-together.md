@@ -57,6 +57,13 @@ The combined command runs independent installers in sequence. If editor setup fa
 
 ## Verify and start using the tools
 
+For an editor-only check, open a worktree with a saved change to a tracked
+file and compare **Changes** with `git diff`. For the CLI, open a new zsh
+terminal and run `pln --help`. To try a local comment with both components,
+select a saved line in Tessera Neovim, choose **Add note → Save draft** and
+open **Drafts**. You can stop there without connecting an agent. See
+[editor notes](editor-notes.md) for selection and confirmed sending.
+
 Open a new zsh terminal after setup, and restart an existing Neovim. Existing agents retain their previous environment until explicitly restarted/resumed. To load settings in the current zsh instead, source your own startup file once:
 
 ```sh
