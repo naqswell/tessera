@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source_id": "demo",
+  "project_root": "/synthetic/origin/replaced-by-test",
+  "profile_name": "offline-demo",
+  "raw_response": " {\"schema_version\":1,\"source_id\":\"demo\",\"ok\":true,\"data\":{\"issue\":{\"id\":\"10001\",\"key\":\"DEMO-1\",\"fields\":{\"summary\":\"Offline context snapshot\",\"description\":\"Synthetic Jira reference\",\"customfield_large\":9007199254740993}},\"comments\":[{\"id\":\"20001\",\"body\":\"Synthetic comment\",\"customfield_large\":12345678901234567890}],\"coverage\":{\"issue\":true,\"comments\":\"complete\",\"started_at\":1700000000,\"finished_at\":1700000001}}}\n",
+  "context": {
+    "issue": {
+      "id": "10001",
+      "key": "DEMO-1",
+      "fields": {
+        "summary": "Offline context snapshot",
+        "description": "Synthetic Jira reference",
+        "customfield_large": 9007199254740992
+      }
+    },
+    "comments": [
+      {
+        "id": "20001",
+        "body": "Synthetic comment",
+        "customfield_large": 12345678901234567000
+      }
+    ],
+    "coverage": {
+      "issue": true,
+      "comments": "complete",
+      "started_at": 1700000000,
+      "finished_at": 1700000001
+    }
+  }
+}

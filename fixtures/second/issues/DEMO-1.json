@@ -1,0 +1,10 @@
+{
+  "id": "90001",
+  "key": "DEMO-1",
+  "fields": {
+    "summary": "Same key in a different Jira source",
+    "description": "This issue belongs to the second synthetic Jira source, not the first.",
+    "status": { "id": "1", "name": "To Do" },
+    "comment": { "startAt": 0, "maxResults": 50, "total": 0, "comments": [] }
+  }
+}

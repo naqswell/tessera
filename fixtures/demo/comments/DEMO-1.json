@@ -1,0 +1,22 @@
+{
+  "startAt": 0,
+  "maxResults": 2,
+  "total": 3,
+  "comments": [
+    {
+      "id": "20001",
+      "body": "This embedded comment is only an excerpt.",
+      "author": { "displayName": "Demo Reviewer" }
+    },
+    {
+      "id": "20002",
+      "body": "A complete context also includes comments outside the issue excerpt.",
+      "author": { "displayName": "Demo Person" }
+    },
+    {
+      "id": "20003",
+      "body": "Explicit refresh creates a new observation; an earlier saved snapshot stays unchanged.",
+      "author": { "displayName": "Demo Reviewer" }
+    }
+  ]
+}
