@@ -1,0 +1,14 @@
+Tessera UI Core licensing
+
+The implementation and conformance tests include adaptations of MVIKotlin,
+licensed under the Apache License, Version 2.0, and of the Tessera host's
+MIT-licensed panel interaction prototype. Retain both applicable licenses:
+
+  LICENSES/Apache-2.0.txt
+  LICENSES/MIT.txt
+
+Original changes and documentation in this module are provided under Apache
+License 2.0. This does not replace the MIT terms for host-derived portions.
+File headers and UPSTREAM.md identify derivation and modifications.
+
+This is an uncommitted source distribution, not a published release.
