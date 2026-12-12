@@ -1,0 +1,9 @@
+access/target/
+core/target/
+mskmac/target/
+handoff/target/
+opencode/target/
+.DS_Store
+/docs/research.md
+/docs/local-planning.md
+**/__pycache__/

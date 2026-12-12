@@ -1,0 +1,26 @@
+{
+  "id": "10001",
+  "key": "DEMO-1",
+  "fields": {
+    "summary": "Read a complete issue context",
+    "description": "Open this issue with the mouse.\n\nUse Refresh to reread it explicitly.\nUse Prepare to collect all comments into a new local context snapshot.\nPreparing does not send a message to an agent.",
+    "status": { "id": "1", "name": "In Progress" },
+    "issuetype": { "name": "Task" },
+    "assignee": { "displayName": "Demo Person" },
+    "updated": "2026-12-11T12:00:00.000+0000",
+    "customfield_10001": { "value": "Preserve unknown fields", "nested": [1, 2, 3] },
+    "customfield_10002": 9007199254740993,
+    "comment": {
+      "startAt": 0,
+      "maxResults": 1,
+      "total": 3,
+      "comments": [
+        {
+          "id": "20001",
+          "body": "This embedded comment is only an excerpt.",
+          "author": { "displayName": "Demo Reviewer" }
+        }
+      ]
+    }
+  }
+}

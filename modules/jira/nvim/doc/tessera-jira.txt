@@ -1,0 +1,301 @@
+*tessera-jira.txt*  Independent project-scoped Jira reader
+
+TESSERA JIRA                                          *tessera-jira*
+
+Requires Neovim 0.11+, Tessera UI Core API 1 on runtimepath before setup, and a
+separately configured compatible access command. Core is a selected source
+dependency, not a published release; no host or private Store fallback is used.
+Missing/incompatible core disables reader actions with an explicit diagnostic.
+See the plugin README for complete installation and profile examples.
+
+COMMAND                                              *:Jira*
+
+:Jira opens a dedicated named Jira scratch tab for the configured project.
+Loading/setup does not contact Jira. Unconfigured/disabled projects spawn no
+commands. An existing panel retains its frozen project and source identity.
+Close it before opening another project's panel.
+
+CONFIGURATION                                        *tessera-jira-setup*
+>
+  require("tessera_jira").setup({
+    profiles = {
+      work = {
+        source_id = "work-jira",
+        command = { "tessera-jira-access" },
+        env = {
+          TESSERA_JIRA_PROFILE = "server-dc-v2",
+          TESSERA_JIRA_URL = "https://jira.example.org",
+          TESSERA_JIRA_TOKEN = vim.env.JIRA_PERSONAL_TOKEN,
+        },
+        jql = "assignee = currentUser() ORDER BY updated DESC",
+        max_results = 50,
+      },
+      other = {
+        source_id = "other-jira",
+        command = { "other-compatible-jira-access" },
+      },
+    },
+    projects = {
+      [vim.fn.expand("~/projects/work")] = "work",
+      [vim.fn.expand("~/projects/other")] = "other",
+      [vim.fn.expand("~/projects/work/no-jira")] = false,
+    },
+  })
+<
+Project directories must exist. Longest containing canonical root wins, with
+symlink resolution and directory boundaries. A false entry disables its subtree.
+Supply the PAT through the user environment, not a tracked file. Standard access
+does not require mskmac. For the separately installed local adapter, use:
+>
+  command = { "tessera-jira-mskmac" },
+  env = { TESSERA_JIRA_MSKMAC = "mskmac" },
+<
+Use setup({}) to disable new panels. Named files determine scope; only unnamed
+or non-file buffers use cwd. There is no global enabled default and no automatic
+repository-local configuration.
+
+Each profile requires command (argument array) and source_id (stable Jira label).
+JQL defaults to the work example above; max_results defaults to 50 (range 1-100).
+Profile env replaces inherited TESSERA_* values; SOURCE_ID is forced from
+source_id. Ordinary environment remains available. A source label alone does not
+switch a transport's actual endpoint. Responses must echo the expected source.
+Every process uses the frozen canonical project root as cwd. Relative executable
+paths containing "/" are resolved against that root; bare names use frozen PATH.
+Relative transport/fixture paths therefore also resolve against the project root.
+Absolute executable/PATH entries give unambiguous executable selection.
+
+CONTROLS                                             *tessera-jira-controls*
+
+Search  /       Enter JQL.
+Refresh r       Reload list page or issue.
+Next    n       Fetch next list page.
+Back    b       Return to saved list position/previous page.
+Prepare p       Fetch complete context and save locally.
+Close   q       Cancel pending work and close the tab.
+Draft   d       Save a local draft (opt-in; prepared context only).
+Prepare send    Validate/freeze submission from a draft (delivery opt-in).
+Send            Explicitly queue/resume the previewed existing session.
+Retry           Reuse an unconfirmed saved submission.
+Status          Read local submission evidence.
+Details ?       Expand/collapse full project/query details and keyboard help.
+Enter           Activate cursor's issue row or text control.
+Tab/Shift-Tab   Focus fixed chrome from content; return from standalone chrome.
+Escape         Return from standalone chrome to content.
+
+Single-click text controls or issue rows. Activation uses stationary release;
+native drag selection and wheel scrolling are retained. Mouse
+support must already be enabled by your own setup. No global options are set.
+Controls live in a fixed normal split, never in scrolling content or previews.
+Standalone Files/Jira/More navigation and bounded primary actions reserve Actions
+overflow for every remaining action. Files returns to the captured origin; :Jira
+returns without refetching. Prepare uses the saved content-window selection.
+Wheel over standalone chrome scrolls content. q closes from either window.
+At 35x24, six chrome rows leave at least ten content rows; short screens compact
+the bands and retain overflow.
+Desktop controls use compact bracketed rows. Mobile uses three-row bordered tiles
+with centered plain-text labels. The whole tile (borders and padding included) is
+clickable and Enter-accessible. Two/three columns fit the actual window width.
+Selected Mobile uses tiles at wide 80/120-column sizes too.
+Standalone NVIM_UI=mobile/desktop selects presentation explicitly; otherwise
+width <=60 chooses mobile. The minimum target is 35 columns; narrower is not
+certified. Long words wrap natively.
+
+Disabled overflow actions say "(unavailable)" and cannot execute.
+Details is in Actions overflow and also available through ? in content.
+Error: prefixes remain readable without color.
+
+Compact title and full source identity stay visible. Issue cards separate keys,
+status/type and complete wrapped titles with two-space left padding and blank
+lines. Paragraphs and comment author/date headings remain readable. Full project,
+profile, JQL and keyboard help are hidden until Details is expanded.
+Resizing/Details preserve selected issue and reading position, without requests.
+Message preview lines remain unprefixed and exact, including their whitespace.
+
+PREPARATION                                          *tessera-jira-snapshots*
+
+Prepare retrieves complete issue/comment context, writes a new private read-only
+JSON snapshot under stdpath("state")/tessera/jira/contexts, and shows a readable
+overview labelled "Saved locally — not sent".
+
+Snapshots include source_id, project_root, profile_name, schema_version, decoded
+context and raw_response. The raw_response JSON STRING contains the exact access
+response stdout and is authoritative. Decoded context is for presentation and may
+round large numbers; use a lossless JSON parser on raw_response for fidelity.
+Existing snapshots are never overwritten. Private directories (0700),
+exclusive staging, fsync and atomic exclusive hard-link publication are used.
+Files finish at 0400. Hard-link support is required. Owners can still explicitly
+remove or change their files. No retention/deletion policy runs automatically.
+
+The state root must be owned/private (0700) and may not be a symlink. Ancestor
+aliases (including macOS /var and /tmp) resolve to canonical paths. Ancestors
+must be user/root-owned and not group/other-writable, except root-owned sticky
+directories. Unsafe existing permissions are rejected, never repaired.
+This requires trusted ancestry and POSIX ownership/mode semantics. Pathname-based
+libuv checks are not directory-fd-relative or a general defense against namespace
+races by trusted owners/root or additional ACL grants.
+
+Coverage excludes linked issue bodies, history and attachment contents. Paged
+collection is not an atomic upstream snapshot. Preparation does not send or
+select a recipient. Refresh never updates a saved snapshot.
+
+Requests run asynchronously with a 135-second deadline, allowing the access
+module's 120-second collection budget plus process overhead. Supersession and closing
+cancel/invalidate pending callbacks. Errors retain previously readable content.
+Search commits query/page/history only on success. Failed new searches leave the
+previous query and offsets available to Refresh, Next and Back.
+
+LOCAL HANDOFF DRAFTS                                  *tessera-jira-drafts*
+
+Install the independent handoff executable separately. To enable Draft, add to
+the chosen profile:
+>
+  handoff = {
+    command = { "tessera-jira-handoff" },
+    env = {},
+  },
+<
+Without this explicit option there is no Draft control/mapping or handoff process.
+The UI never installs/builds the executable. Draft requires a prepared snapshot.
+
+Click Draft or press d. Supply an existing absolute proposed destination and a
+concrete instruction. Both prompts are explicit, without inferred defaults.
+The default instruction input is single-line; custom vim.ui.input providers can
+supply multiline text. Original language/whitespace are passed unchanged.
+Cancelling either prompt starts no process and writes nothing.
+
+Snapshot, source, origin and handoff configuration stay frozen across the inputs.
+The handoff process uses the origin cwd and a separate environment: inherited
+TESSERA_* values are removed, handoff.env is applied, and SOURCE_ID is forced from
+the source profile. Access-specific overrides do not leak into handoff. Relative
+commands resolve against the origin. Destination does not choose a Jira/agent.
+
+The Rust module owns validation and new self-contained local draft persistence
+under XDG_STATE_HOME/tessera/jira/handoff-drafts (HOME fallback). The UI displays
+the exact returned message and path, with:
+
+  Saved locally — not sent; compatible delivery adapter required.
+
+Back returns to context; Refresh returns to the reader. Neither changes saved
+files. Navigation/closing invalidate callbacks. A process that saved before
+cancellation may leave a local file, with no background retry/submission.
+
+The handoff module has no Send/Retry, recipient discovery or native Inbox call.
+Native Inbox person-message delivery remains unsuitable because it can substitute
+sessions. Drafts are not assignments, queues or receipts.
+
+OPTIONAL OPENCODE DELIVERY                            *tessera-jira-delivery*
+
+Install tessera-jira-opencode separately and explicitly add to a chosen profile:
+>
+  delivery = {
+    command = { "tessera-jira-opencode" },
+    env = {
+      TESSERA_JIRA_OPENCODE_URL = assert(vim.env.JIRA_OPENCODE_URL),
+      TESSERA_JIRA_OPENCODE_PASSWORD = assert(vim.env.JIRA_OPENCODE_PASSWORD),
+    },
+  },
+<
+Use an explicitly configured existing loopback endpoint with port and its current
+password. Do not persist secrets in tracked config. Provider command/environment,
+source and origin cwd are frozen independently of access and handoff overrides.
+Inherited TESSERA_* variables are cleared before delivery.env and forced SOURCE_ID.
+
+Prepare send, from a saved draft, observes assignment/session/directory and saves
+a prepared submission. It does not send. Inspect exact host/session, destination,
+native ID and message before clicking Send. Send queues with resume:true in the
+existing session, which may begin processing; no session is created.
+
+Status reads saved local evidence. Retry appears only for unconfirmed submissions
+and always reuses the same saved path/request/ID. Unknown responses require Status
+first. There is no automatic retry or replacement identity for uncertainty.
+Pending controls are disabled. Confirmed acceptance shows:
+
+  Accepted by OpenCode — not completed
+
+Accepted submissions have no Send/Retry. Back returns to the local draft, whose
+Status action reads the existing submission instead of creating another one.
+Errors preserve the readable preview and block invalid identity/state changes.
+After reader navigation/refresh, Status reads the panel's last prepared
+submission with its original frozen identity.
+
+Assignment, exact session and observed directory are checked before Send/Retry.
+Observation is not an execution lease; the session may move later. Acceptance
+does not prove reading or completion. Native deduplication has no permanent
+retention guarantee after deletion/cancellation; Retry is not an exactly-once
+promise.
+
+Closing/navigation invalidates callbacks but does not revoke a potentially
+accepted message. No automatic native/browser/service startup occurs. The current
+public pln agent --json command needs native Inbox backend availability for
+assignment lookup; no Inbox browser interaction is required. OpenCode endpoint
+availability is separately required. Live compatibility is opt-in, not certified
+by mocked editor tests.
+
+HOST INTEGRATION                                      *tessera-jira-host*
+
+TesseraJira is the namespaced entry point; Jira is a compatibility alias.
+Loading preserves existing commands with either name. If both are occupied,
+use require("tessera_jira").open().
+
+The optional v1 register_module adapter publishes module "jira", action "open",
+and entry "main" on activity/general/context. It detects the loaded host without
+requiring it, or waits for User TesseraHostReady with data={version=1}.
+Refresh reads only cached bindings/view state. Explicitly disabled projects have
+no entries; selected but uncached bindings are unavailable. The host owns entry
+de-duplication. Returning to an open reader does not resolve/refetch its source.
+
+open(context) and config.resolve(context) validate the recognized host context
+through context_valid and consume its frozen name/cwd and cached module binding,
+not the current menu buffer. Stale/fabricated contexts cannot open a reader.
+Local source events/setup populate the cache; refresh performs no processes or
+filesystem/environment probes.
+
+Late host readiness transfers standalone chrome only at a safe foreground content
+boundary, after menus/input close. Original content, origin, source, cursor and
+exact previews remain intact. Initial attach/update failure reconstructs standalone
+chrome without refetching; the host must honor v1 transactional failure cleanup.
+teardown() revokes registration, closes the owned view and cancels pending work,
+without deleting saved snapshots/drafts or user commands.
+
+The scratch buffer has name jira://panel/<buffer-number>/Jira, buftype=nofile,
+filetype=tessera_jira, and vim.b[buf].tessera_panel=true. The flag/name are set
+before FileType or displaying the buffer. The plugin retains its normal tab
+window; hosts should preserve it, not rehost the panel into a floating file editor.
+Hosts should omit file-only Review/Notes/sidebar controls for this marked panel.
+Normal file-tab restoration belongs to the host. No host is required.
+
+AgentLayout.attach_panel(spec) is capability-detected without importing a host.
+Version-1 spec contains version=1,id="jira",label="Jira",tab,win,buf,origin,close.
+Origin {tab,win,buf} is captured before opening the panel tab. The returned handle
+accepts update({revision,actions}) and detach(). Stable action IDs, labels,
+enabled flags, priorities and guarded callbacks carry no source configuration.
+The host owns fixed chrome; nil/absent attachment selects a standalone split.
+There is exactly one chrome owner. Content window/buffer identity is retained.
+Window roles are tessera_panel_role="content"/"chrome"; chrome additionally has
+tessera_panel_content_win. Only content has the tessera_panel buffer flag.
+Close cancels and detaches once. Background responses do not switch tabs.
+
+If already loaded, AgentLayout.native_panel_mobile() supplies the resolved host
+mode in the panel's original window context. No host module is imported. The
+optional User TesseraPanelLayoutChanged event has data={buf,win,mode}; events for
+other windows/buffers are ignored. Absent/failing getters fall back to NVIM_UI and
+window width. This small bridge introduces no second host layout configuration.
+
+Content b:tessera_jira_chrome identifies owner="host" or owner="standalone" with
+win/buf for the standalone chrome. Content has no action text or hit targets.
+Standalone chrome b:tessera_jira_controls contains id,label,enabled,win,buf,
+row,column and spans for visible targets. Overflow uses vim.ui.select. Host
+tests use the host's own chrome metadata. Each
+span {row,first,last}. Rows and byte columns are 1-based/inclusive. Mobile has
+three spans per button; row/column identify its label. Desktop labels retain
+brackets; mobile labels do not. These fields expose no callbacks or credentials.
+Standalone tessera_jira_layout reports mobile/desktop on both buffers; short
+screens compact the targets. Revisions, geometry and tab changes invalidate
+pending clicks and menu choices.
+
+TesseraJiraTitle/Heading/Key/Status/Type/Button/Disabled/Source/Muted/Error highlight
+groups are linked to the current theme, with no fixed colors. Wrapping, break
+indentation, cursorline and gutter settings are local to the panel's window.
+TesseraJiraMobileBorder/MobileButton link to FloatBorder/Title respectively.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
