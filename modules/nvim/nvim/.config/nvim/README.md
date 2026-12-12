@@ -130,12 +130,39 @@ In Mobile, one main panel takes the full width:
 - A single empty unnamed editor with room for large controls shows Files and
   the project name. In a Git project tap `↻` on the title to refresh. Changes
   counts unstaged tracked files; Git lists staged, new and conflicted files.
+  When space permits, the title includes the branch and **Publish** shows
+  commits ahead (`↑`) and behind (`↓`) the locally cached upstream.
+  Open **Publish → Branch status** for the full branch, HEAD, upstream
+  and file counts, or **Git → Publish** below 30 columns. Refresh does not
+  fetch. No upstream is different from an in-sync branch.
   Review shows drafts (`◆`) and open remarks (`!`), Jira the selected issue,
   and Agent the assigned session's turn status when available. Enable
   `vim.g.tessera_project_status = true` for fresh local plugin reads on
   entry and focus; otherwise modules can show cached data until you refresh.
   The dashboard puts Git above file actions, other modules and Usage. Scroll or tap Next/Previous
   when needed. Typing starts in the same buffer.
+- **Task** or **Task workspace** (`:TaskWorkspace`) groups the current worktree's
+  branch, issue, agent, plan, review and Git actions. Tap a row or its
+  detail. The highlighted row suggests an action and **Next** explains why.
+  **Refresh** updates local
+  information. **Back** returns to the source. Reopen from the same file
+  to resume a retained workspace. If the worktree changes, open it again
+  from a file in the intended project.
+- With modular bottom navigation, **Files** stays left. **Task**, **Agent**,
+  **Diff** or **Changes**, and **Review** appear as available. In Rex the
+  Agent button targets the workspace shell; **Task → Agent** opens the
+  dashboard. **Task → Switch task** (`:Tasks`) resumes the last listed file
+  in a worktree. **Browse worktrees** opens another local checkout in Files.
+- **Notifications** (`:TaskNotifications`) lists recent local events,
+  newest first. Tap a row to open the relevant section, or **Mark all read**
+  for the visible worktree. See [Rex status and setup](../../../README.md#notifications-and-rex).
+- On the full mobile task layout, **Switch** opens the task picker from
+  the bottom bar or status line. Tap an unread count to open Notifications.
+  An agent state without a count opens Task.
+- In a modular Rex installation, **Task → Prepare tabs** keeps the editor
+  active and creates missing Agent and Logs tabs. Tap **Agent terminal**
+  or **Logs** to switch. Use the Rex tab picker to return while a command
+  is running. See [Rex task tabs](../../../README.md#rex-task-tabs).
 - A module opened from this start screen offers `←` to return without closing
   its reader. Use `× Close` in the menu to dispose of the panel.
 - Files shows the current folder and `←` instead of hidden editor tabs.
@@ -145,18 +172,33 @@ In Mobile, one main panel takes the full width:
 - Terminal uses the same main area and keeps its shell process when you switch away.
 - Git reviews use a single diff buffer with file names.
 
-For a file opened from Files, `←` restores the saved directory, selection and
+For a file opened from Files, `←` at the far left restores the saved directory, selection and
 scroll position without closing the buffer. Explicit Close file also returns there.
 Cancelling a close with unsaved changes keeps the editor open. Closing a background tab does not change the active panel.
 
-File tabs are three rows tall with a separate Back or Close target up to six columns wide.
+File tabs are three rows tall. In the mobile task layout, Back stays at
+the far left and `×` closes the active file at the far right, after More.
+When space is tight use **More → Close file**.
 Below 11 terminal rows, tabs use two rows. Paging arrows move through tabs, duplicate names include a parent folder, and shortened labels keep the extension.
 `●` marks unsaved changes. Closing an unsaved file requires confirmation.
 
 ### Actions and navigation
 
-At 26+ columns in the full-height layout, Files, the editor, Terminal
-and Git share the same top-left `≡` and `Files` targets. The start screen
+With modular bottom navigation, ordinary files put **Save** (when editable)
+and **More** beside the file tab instead of a separate toolbar. Tap the
+filename with `▾` to switch files. Drag over text as usual. The bottom bar
+now offers **Copy** (keep the selection), **Add note** when Review is available for the saved
+file, and **Done** to return to navigation. The status line shows the
+selected line numbers. **More → Select lines** lets you tap the first and
+last lines separately; scroll between taps. Tap **Start** to adjust the
+first line or **End** to adjust the last, then tap the desired line.
+With modular navigation and no bottom bar, the same actions temporarily
+replace the file tabs at 29+ columns. **Done** restores the header. On
+short screens with the toolbar collapsed, **Save** fits from 31 columns
+and Git **Diff** from 35 (labelled **Changes** when there is room).
+
+Without bottom navigation, at 26+ columns in the full-height layout, Files, the editor, Terminal
+and Git share the `≡` and `Files` targets after Back when present. The start screen
 extends Files to the left edge without moving its label. `≡` opens General;
 More in the second row opens actions for the current view. In a Git repository,
 tap Changes directly from the start list, Files, editor or Terminal. The diff
@@ -168,24 +210,37 @@ changed blocks, `‹ File` and `File ›` switch files, and `←` returns to the
 list. One file opens directly. For multiple edits, tap the `▾` filename
 or **More → Jump to edit**. Large maps group edits into ranges. `L` is
 the new line; `Old L` is a deletion. Back restores the selected group.
+With modular navigation, the full-height Changes header uses **← Back**,
+**Menu** and **Files** from 43 columns. At phone widths the arrows have
+at least six cells each from 30 columns. Below 42 columns the multi-file
+reader prioritizes file arrows; use the edit map for multiple changes.
+Review actions that do not fit remain in **More**.
 Maps require a complete unified patch within the 500,000-byte preview limit.
 With Review enabled, tap `All ▾` to filter by locally loaded comments;
 open Drafts to refresh them. **Seen** records progress for the displayed
 file revision; **N unseen ›** resumes across the full comparison. Last
 Turn shows changes observed during the assigned session's iteration.
 Files, Terminal and Git replace editor tabs with the current title and a
-right-aligned `←`. Back preserves the originating file, tree position or shell.
+far-left `←`. Back preserves the originating file, tree position or shell.
 In Files, Up below the tree navigates to the parent directory. On short screens
 Back moves to the bottom bar; when even that does not fit, use More → General → Back.
 Tab actions require a stationary release on the same target.
 Closing a modified file offers Keep editing or Discard changes and close.
 An edit after the prompt opens invalidates that discard request.
 The editor can also collapse its action toolbar to leave room for content.
-More stays reachable from the file-tab area or status line. More → General → Show toolbar temporarily restores the editor's toolbar; typing hides it again.
+More stays reachable from the file-tab area or status line. More → General →
+Show toolbar restores the editor's toolbar. Use Hide toolbar to collapse it;
+in the short layout typing also hides it.
 
 Files starts in the current file's directory, or the session's working directory for an empty editor.
 If the working directory is `/`, it uses the user's home directory.
-The browsed directory, expanded folders, selection, and scroll position are preserved within the project.
+Each mobile editor tab remembers its browsed directory, selected item and
+scroll position separately for each Git worktree. **Browse worktrees**
+resumes that view; **Files → More → Project root** opens the visible
+checkout's root. If the
+selected item disappeared, Files reopens the folder without selecting it.
+Opening a preview in a different worktree pins the previous preview so the
+first worktree stays available in **Switch task**.
 Project root in the File section explicitly returns to the repository root.
 
 File scrolling moves whole three-row cards and keeps the selected card fully visible.
@@ -252,6 +307,9 @@ Branch compares two branch tips without local edits. Commits shows the changes
 made by a selected commit. The optional Review plugin owns its separate review
 choices and code comments. Tap a saved line, then `[+]` or **Comment** to write.
 `◆ 1` marks one draft on this line. **Save draft** does not send it.
+In the modular Review composer, **Code** opens the captured excerpt and
+**Back** returns to the note. Tap a draft heading in **Review → Drafts**
+for edit, inclusion and removal controls.
 Git versions are read-only; editing the working file is a separate action.
 
 ### Prepare a local commit
@@ -267,6 +325,13 @@ staged file has two rows; staging it replaces the partial selection.
 diff. Use **Edit** or Back to revise it. **Commit… → Commit** creates a
 local commit; Cancel keeps the preview. Git hooks and signing still apply.
 After an error, inspect Git status before retrying. No push is requested.
+
+The message field suggests a subject based on staged paths. Publication
+is separate: open **Git → Publish** or **Publish** from Changes. Review
+the GitHub.com origin, branch and commit before **Push**. Once the remote
+branch matches HEAD, **Create PR** previews a title and the repository's
+default base. **CI status** lists GitHub Actions runs for this commit.
+PR and CI use your existing `gh` login. See [publication](../../../README.md#github-publication).
 
 From Neovim:
 

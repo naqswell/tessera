@@ -64,10 +64,19 @@ local function project(c)
   return root and vim.uv.fs_realpath(root)
 end
 
+local function stop_observing(p, root)
+  if p.observed[root] and p.on_event then pcall(p.on_event, root, '', 'idle') end
+  if p.waiting[root] and p.on_event then pcall(p.on_event, root, '', 'clear') end
+  p.waiting[root], p.observed[root] = nil, nil
+end
+
 local function assignment(p, root, data)
   if not data then return 'Status unavailable', nil, nil, '?' end
   local to = target(data.assigned) and data.assigned or nil
-  if not to then return 'No assigned agent', nil, nil, 'None' end
+  if not to then
+    stop_observing(p, root)
+    return 'No assigned agent', nil, nil, 'None'
+  end
   local status, short, turn = 'No captured turn', 'Assigned', nil
   for _, t in ipairs(type(data.iterations) == 'table' and data.iterations or {}) do
     if matches(t, to) then
@@ -87,14 +96,56 @@ local function assignment(p, root, data)
       if type(live.message) == 'string' then message, earlier = live.message, false end
     end
   end
+  local key = vim.json.encode({ root, to.host, to.session })
+  if p.waiting[root] and (short ~= 'Waiting' or p.waiting[root] ~= key) then
+    if p.on_event then pcall(p.on_event, root, '', 'clear') end
+    p.waiting[root] = nil
+  end
+  if short == 'Waiting' and p.waiting[root] ~= key then
+    if p.on_event then pcall(p.on_event, root, 'Waiting for reply', 'blocked') end
+    p.waiting[root] = key
+  end
+  local watching = p.observed[root]
+  if watching and (watching.key ~= key or not turn or watching.id ~= turn.id) then
+    if p.on_event then pcall(p.on_event, root, '', 'idle') end
+    p.observed[root], watching = nil, nil
+  end
+  if watching and turn.status ~= 'running' and turn.status ~= 'stopping' then
+    p.observed[root] = nil
+    if p.on_event then
+      pcall(p.on_event, root, states[turn.status] or 'Turn ended',
+        turn.status == 'completed' and 'done' or 'error', key .. ':' .. turn.id)
+      pcall(p.on_event, root, '', 'idle')
+    end
+    vim.notify(text(vim.fs.basename(root)) .. ' · ' .. (states[turn.status] or 'Turn ended'))
+  elseif not watching and turn and turn.id and (turn.status == 'running' or turn.status == 'stopping') then
+    local watch = { key = key, id = turn.id }
+    p.observed[root] = watch
+    if p.on_event then pcall(p.on_event, root, '', 'working') end
+    local function check()
+      if plugin ~= p or p.observed[root] ~= watch then return end
+      p.runtime.read(root, function(next_data)
+        if plugin ~= p or p.observed[root] ~= watch then return end
+        if not next_data or not matches(next_data.assigned, to) then stop_observing(p, root); return end
+        assignment(p, root, next_data)
+        if p.observed[root] == watch then vim.defer_fn(check, 10000) end
+      end)
+    end
+    vim.defer_fn(check, 10000)
+  end
   return status, to, message, short, turn, earlier
 end
 
-local function open(p, origin)
+local function open(p, origin, intent)
   local root = project(origin)
   if not root then vim.notify('Agent needs a Git worktree'); return end
   if current then
-    if alive(current) and current.root == root then api.nvim_set_current_win(current.win); return end
+    if alive(current) and current.root == root then
+      local retained = current
+      api.nvim_set_current_win(retained.win)
+      if intent and retained.route then retained.route(intent) end
+      return
+    end
     close(current)
   end
   if plugin ~= p or not p.host.context_valid(origin) then return end
@@ -139,8 +190,11 @@ local function open(p, origin)
     end
     vim.notify('Action unavailable for this source')
   end
-  local function paint(lines, actions, back, view)
+  local status_roles = { Waiting = 'Warning', Working = 'Busy', Stopping = 'Busy', Done = 'Success',
+    Failed = 'Error', Partial = 'Warning', Stopped = 'Warning', ['?'] = 'Error' }
+  local function paint(lines, actions, back, view, status_key)
     if not focused(s) then return end
+    s.route = nil
     s.revision = s.revision + 1
     local revision = s.revision
     actions[#actions+1] = { id = 'back', label = 'Back', primary = true, run = back or quit }
@@ -148,6 +202,10 @@ local function open(p, origin)
     api.nvim_buf_set_lines(s.buf, 0, -1, false, lines)
     vim.bo[s.buf].modifiable = false
     api.nvim_buf_clear_namespace(s.buf, ns, 0, -1)
+    local function highlight(row, role)
+      api.nvim_buf_set_extmark(s.buf, ns, row - 1, 0, {
+        end_col = #lines[row], hl_group = 'TesseraUI' .. role })
+    end
     for _, a in ipairs(actions) do
       local fn = a.run
       a.enabled = true
@@ -155,8 +213,12 @@ local function open(p, origin)
         if focused(s) and revision == s.revision and api.nvim_get_current_win() == s.win then fn() end
       end
       if a.first_row then
-        api.nvim_buf_set_extmark(s.buf, ns, a.first_row-1, 0, {
-          end_row = a.first_row, hl_group = 'TesseraUIAction', hl_eol = true })
+        local role = 'Action'
+        if a.id == 'refresh' then role = status_roles[status_key] or 'Heading'
+        elseif (a.id == 'message' and status_key == 'Waiting') or (a.id == 'assign' and status_key == 'None')
+          or (a.id == 'review' and status_key == 'Done') then role = 'Active' end
+        highlight(a.first_row, role)
+        if a.last_row > a.first_row then highlight(a.last_row, 'Muted') end
       end
     end
     if view then vim.fn.winrestview(view) else api.nvim_win_set_cursor(s.win, { 1, 0 }) end
@@ -167,7 +229,7 @@ local function open(p, origin)
   local function compose(to, return_to)
     local key, revision, epoch = draft_key(to), s.revision, s.epoch
     local draft = p.drafts[key]
-    if draft and draft.sent then preview(draft, return_to); return end
+    if draft and (draft.sent or draft.plan) then preview(draft, return_to); return end
     host.touch_input({ prompt = 'Message · ' .. to.host, default = draft and draft.body or '', submit = 'Preview' },
       function(body)
         if not focused(s) or revision ~= s.revision or epoch ~= s.epoch or not body or not body:find('%S') then return end
@@ -180,6 +242,13 @@ local function open(p, origin)
   end
   write = function(item)
     if item.busy or not workspace() or p.drafts[draft_key(item.to)] ~= item then return end
+    if item.plan and not item.sent then
+      local saved = require('tessera_agent.plan').read(root)
+      if not saved or saved.digest ~= item.plan or p.plans[root] ~= item.result then
+        vim.notify('Plan changed · discard this preview and review again')
+        return
+      end
+    end
     local retry = item.sent
     item.busy, item.sent = true, true
     paint({ 'Sending to ' .. item.to.host .. '…', text(item.to.session) }, {
@@ -216,11 +285,67 @@ local function open(p, origin)
         end)
       end
       actions[1] = { id = 'send', label = submit, priority = 30, run = confirm }
-      if not item.sent then
+      if item.plan and not item.sent then
+        actions[2] = { id = 'cancel', label = 'Discard preview', priority = 20, run = function()
+          if p.drafts[draft_key(item.to)] == item then p.drafts[draft_key(item.to)] = nil end
+          refresh()
+        end }
+      elseif not item.sent then
         actions[2] = { id = 'edit', label = 'Edit', priority = 20, run = function() compose(item.to, return_to) end }
       else lines[#lines+1] = 'Retry uses the same request.' end
     end
     paint(lines, actions, return_to or function() refresh() end)
+  end
+  local function show_plan(to, saved)
+    local plans = require('tessera_agent.plan')
+    local plan = plans.read(root)
+    if not plan then vim.notify('Save a regular PLAN.md at the project root (up to 256 KiB)'); return end
+    local result = p.plans[root]
+    local same = result and result.digest == plan.digest and vim.deep_equal(result.to, to)
+    local lines = { 'PLAN.md · saved file', same and result.label or 'Not reviewed for this assignment' }
+    if same and result.feedback then
+      for _, line in ipairs(vim.split(result.feedback, '\n', { plain = true })) do lines[#lines+1] = text(line) end
+    end
+    lines[#lines+1] = ''
+    for _, line in ipairs(plan.lines) do lines[#lines+1] = text(line) end
+    local actions = { { id = 'refresh', label = 'Refresh', run = function() show_plan(to, saved) end } }
+    if p.browser and not (result and result.busy) then
+      actions[#actions+1] = { id = 'gate', label = 'Review plan', priority = 30, run = function()
+        if not workspace() or (p.plans[root] or {}).busy then return end
+        local pending = { busy = true, digest = plan.digest, to = to, label = 'Waiting for browser' }
+        p.plans[root] = pending
+        show_plan(to, saved)
+        local revision, epoch = s.revision, s.epoch
+        plans.review(p.browser, root, plan, function(outcome)
+          if plugin ~= p or p.plans[root] ~= pending then return end
+          outcome.digest, outcome.to = plan.digest, to
+          p.plans[root] = outcome
+          if p.on_event then
+            pcall(p.on_event, root, 'Plan · ' .. outcome.label,
+              (outcome.label:find('failed') or outcome.label:find('Cannot')) and 'error' or 'done')
+          end
+          if focused(s) and api.nvim_get_current_win() == s.win and revision == s.revision
+            and epoch == s.epoch and workspace() then show_plan(to, saved)
+          else vim.notify('Plan result · ' .. text(vim.fs.basename(root))) end
+        end)
+      end }
+    end
+    if same and result.decision and to and s.messages and not p.drafts[draft_key(to)] then
+      actions[#actions+1] = { id = 'decision', label = 'Preview message', priority = 35, run = function()
+        local key = draft_key(to)
+        if p.drafts[key] or p.plans[root] ~= result then return end
+        local body = ('Verify PLAN.md SHA-256 %s before acting. If different, stop. '):format(plan.digest)
+          .. (result.decision == 'approve' and 'Implement the approved plan.' or 'Revise the plan only. Do not implement yet.')
+          .. ' ' .. result.feedback:gsub('%c', ' ')
+        if #body > 16384 then vim.notify('Feedback too long · use Message'); return end
+        local item = { body = body, to = to, worktree = root, plan = plan.digest, result = result,
+          key = vim.fn.sha256(tostring(vim.uv.hrtime()) .. ':' .. vim.fn.getpid() .. ':' .. key) }
+        p.drafts[key] = item
+        preview(item, function() show_plan(to, saved) end)
+      end }
+    end
+    vim.wo[s.win].linebreak = true
+    paint(lines, actions, function() dashboard(nil, saved) end)
   end
   dashboard = function(notice, view)
     vim.wo[s.win].linebreak = false
@@ -247,6 +372,12 @@ local function open(p, origin)
       row('issue', selected and text(issue.key) or 'Jira',
         selected and teaser(text(issue.summary), width-3) or 'Choose a project issue', 5,
         function() jump('jira:main') end, 'Jira')
+    end
+    local plan = require('tessera_agent.plan').read(root)
+    if plan then
+      local result = p.plans[root]
+      row('plan', 'Plan', result and result.digest == plan.digest and vim.deep_equal(result.to, to)
+        and result.label or 'Read PLAN.md', 16, function() show_plan(to, vim.fn.winsaveview()) end)
     end
     local has_reply = type(message) == 'string' and message:find('%S')
     local reply_label = earlier and 'Earlier reply' or 'Last reply'
@@ -313,7 +444,20 @@ local function open(p, origin)
     end
     if p.terminal then row('terminal', 'Terminal', 'Workspace shell', 4, function() jump('terminal') end) end
     if to and not has_reply then lines[#lines+1] = '   No reply captured' end
-    paint(lines, actions, nil, view)
+    paint(lines, actions, nil, view, short)
+    s.route = function(next_intent)
+      if focused(s) and workspace() then
+        intent = next_intent
+        refresh()
+      end
+    end
+    local destination = intent
+    intent = nil
+    if destination == 'plan' and plan then
+      show_plan(to, vim.fn.winsaveview())
+    elseif destination == 'reply' and to and short == 'Waiting' and s.messages then
+      compose(to)
+    end
   end
   refresh = function(notice)
     paint({ 'Reading assignment…' }, { { id = 'refresh', label = 'Refresh', run = function() refresh() end } })
@@ -348,6 +492,8 @@ function M.teardown()
   if not plugin then return end
   local p = plugin
   plugin = nil
+  for root in pairs(p.observed) do stop_observing(p, root) end
+  for root in pairs(p.waiting) do stop_observing(p, root) end
   if current then close(current) end
   if p.handle then p.handle:dispose() end
   api.nvim_del_augroup_by_id(p.group)
@@ -357,7 +503,8 @@ function M.setup(opts)
   M.teardown()
   local p = { runtime = require('tessera_agent.runtime').new(opts), issue = opts.issue,
     choose_agent = opts.choose_agent, changes = opts.changes,
-    activity = opts.activity, terminal = opts.terminal, drafts = {},
+    activity = opts.activity, terminal = opts.terminal, drafts = {}, observed = {},
+    plans = {}, browser = opts.plan_browser, on_event = opts.on_event, waiting = {},
     group = api.nvim_create_augroup('TesseraAgent', { clear = true }) }
   plugin = p
   local function register()
@@ -366,24 +513,47 @@ function M.setup(opts)
     p.host = host
     local function refresh(context)
       local enabled = context and (context.buftype == '' or context.buftype == 'terminal') or false
-      return { revision = 1, actions = { { id = 'open', label = 'Agent', priority = 99, enabled = enabled,
+      local result = { revision = 1, actions = { { id = 'open', label = 'Agent', priority = 99, enabled = enabled,
         unavailable_reason = not enabled and 'Open from the project or a file' or nil,
         run = function(source)
           if plugin == p and source == context and host.context_valid(source) then open(p, source) end
         end } }, entries = { { id = 'main', action = 'open', selected = false,
           surfaces = { 'activity', 'general', 'context' }, alongside = 'activity' } } }
+      if host.task_actions == 1 then
+        for id, label in pairs({ plan = 'Review plan', reply = 'Reply' }) do
+          result.actions[#result.actions+1] = { id = id, label = label, enabled = enabled,
+            run = function(source)
+              if plugin == p and source == context and host.context_valid(source) then open(p, source, id) end
+            end }
+          result.entries[#result.entries+1] = { id = id, action = id, surfaces = { 'task' }, selected = false }
+        end
+      end
+      return result
     end
     p.handle = assert(host.register_module({ version = 1, owner = owner, id = 'agent', label = 'Agent', refresh = refresh }))
     if p.handle.project_status then
-      p.handle:project_status('main', function(root, read, publish)
+      p.handle:project_status('main', function(root, read, publish, surface)
         if not read then
           if p.summary and p.summary.root == root then publish(p.summary.status, p.summary.short) end
           return
         end
-        p.runtime.read(root, function(data)
+        p.runtime.read(root, function(data, messages)
           if plugin ~= p then return end
-          local status, _, _, short = assignment(p, root, data)
-          publish(status, short)
+          local status, to, _, short = assignment(p, root, data)
+          local plan = surface == 'task' and require('tessera_agent.plan').read(root)
+          local result = p.plans[root]
+          local detail, hint, destination
+          if plan then
+            local same = data and result and result.digest == plan.digest and vim.deep_equal(result.to, to)
+            detail = 'Plan · ' .. (same and result.label or 'Read PLAN.md')
+            if not same and short ~= 'Working' and short ~= 'Stopping' then
+              hint, destination = 'Review plan', 'plan'
+            end
+          end
+          if short == 'Waiting' then
+            hint, destination = messages and 'Reply to agent' or 'Open waiting agent', 'reply'
+          end
+          publish(status, short, detail, hint, destination)
         end)
       end)
     end

@@ -147,11 +147,12 @@ local ok, err = pcall(function()
     wait('return AgentLayout.state().kind=="files"')
     lua([[local s,p=AgentLayout.state(),...
       assert(vim.api.nvim_win_get_position(s.tabs)[1]+1==p[1])
-      assert(s.tab_controls[2].first-1==p[2] and s.tab_controls[2].last==p[3])
-      assert(p[4]=='Files' and vim.fn.strcharpart(s.tabs_lines[2],p[3]-6,5)==p[4])
+      assert(s.tab_controls[1].first==1 and s.tab_controls[1].editor=='files')
+      local files=s.tab_controls[3]
+      assert(files.key=='files' and p[4]=='Files' and vim.fn.strcharpart(s.tabs_lines[2],files.last-6,5)==p[4])
       for _,c in ipairs(s.controls) do assert(c.key~='files') end
     ]],fixed)
-    same_tap()
+    for _,phase in ipairs({'press','release'}) do rpc('nvim_input_mouse','left',phase,'',0,fixed[1],0) end
     wait('return AgentLayout.state().start and vim.api.nvim_get_current_buf()==original')
   end
   tap('diff')
@@ -206,7 +207,7 @@ local ok, err = pcall(function()
     local p=vim.api.nvim_win_get_position(r.chrome)
     for _,c in ipairs(r.targets) do
       if c.id=='nav:files' then
-        assert(c.label=='←' and c.last==vim.o.columns)
+        assert(c.label=='←' and c.first==1)
         return {p[1],p[2]+c.last-1}
       end
     end

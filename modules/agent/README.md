@@ -4,6 +4,10 @@ A project panel for inspecting an assigned session, reading captured
 replies and opening changes in Neovim. See the [plugin setup and
 configuration examples](nvim/README.md).
 
+With a saved `PLAN.md` at the worktree root, open **Agent → Plan**.
+The modular `agent,browser` selection adds Plannotator approval and
+annotation. Use **Preview message** to inspect a decision before sending.
+
 ## Mobile demo
 
 From the monorepo root, use macOS, Git, Neovim 0.12.7, Rust/rustup and a mouse-capable
@@ -17,7 +21,8 @@ cargo build --locked --manifest-path modules/jira/handoff/Cargo.toml
 sh modules/agent/examples/mobile.sh
 ```
 
-Open **Jira → DEMO-1**, return to **Project**, then open **Agent** to
+Open **Jira → DEMO-1**, return to **Project**, then open **Task** (Task workspace)
+to inspect the selected issue, working changes and Review counts. Tap **Agent** to
 see the issue. **No assigned agent** is expected. In **Changes**, tap
 the filename with **▾**, choose an edit and tap **[+]** to draft a note.
 Open **Review → Drafts** to inspect it. This example uses a temporary Git

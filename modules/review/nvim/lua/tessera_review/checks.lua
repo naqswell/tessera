@@ -67,9 +67,10 @@ function M.open(origin, source)
       end
     end
   end
-  local function choose()
+  local function choose(remaining)
     local guard = reader:guard()
-    host.select(items, { prompt = 'Sent comments', format_item = function(item)
+    local choices = remaining and vim.tbl_filter(function(item) return item.decision ~= 'fixed' end, items) or items
+    host.select(choices, { prompt = remaining and 'Remaining comments' or 'Sent comments', format_item = function(item)
       return states[item.decision] .. ' · ' .. item.path .. (item.line and ':' .. item.line or '')
     end, describe_item = function(item) return item.text end }, runtime.guard(function(item)
       if not item or not guard() then return end
@@ -105,7 +106,11 @@ function M.open(origin, source)
     end
     if #items > 1 then
       actions[#actions + 1] = { id = 'next', label = 'Next', priority = 30, run = function() show(n % #items + 1) end }
-      actions[#actions + 1] = { id = 'list', label = 'All comments', priority = 5, run = choose }
+      if fixed < #items then
+        actions[#actions + 1] = { id = 'remaining', label = 'Remaining · ' .. (#items - fixed),
+          priority = 32, run = function() choose(true) end }
+      end
+      actions[#actions + 1] = { id = 'list', label = 'All comments', priority = 5, run = function() choose(false) end }
       actions[#actions + 1] = { id = 'prev', label = 'Previous', run = function() show((n - 2) % #items + 1) end }
     end
     decisions(actions, item, false)

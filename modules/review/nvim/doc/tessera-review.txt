@@ -28,7 +28,8 @@ COMMANDS                                            *tessera-review-commands*
 :Review                 Choose comparison against the captured source worktree.
 :BrowserReview          Review captured source comparison (plain files: working).
 :ReviewUnpushed         Resolve upstream merge base; no silent range fallback.
-:BrowserReviewResult    Read native output, including saved receipt information.
+:ReviewHub              Open Review, including browser actions when enabled.
+:BrowserReviewResult    Last native output and receipt for this worktree.
 :ReviewAgent            Explicitly select recipient or Inspect only.
 :ReviewInbox [ID]        Explicitly open native Inbox.
 :[range]ReviewNote      Compose a local draft with an immutable source snapshot.
@@ -46,6 +47,9 @@ Tab traverses content/chrome. Enter on chrome opens actions; Escape returns to
 content. q closes the reader. Text keeps native selection and scrolling.
 No host navigation or global key bindings are installed.
 
+Code shows the original excerpt. Back returns to the note. Back, Close
+and q ask before dropping unsaved edits. Resume note reopens the active
+composer for this worktree. Tap a draft heading for actions.
 Notes use Rust's note add/update/list/send and exact saved receipt retry.
 Save never sends. Editing text never rewrites revision, side, range or excerpt.
 Pending delivery is not successful processing. Runtime diagnostics and native

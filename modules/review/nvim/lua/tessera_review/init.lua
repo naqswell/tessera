@@ -93,6 +93,7 @@ function M.setup(opts)
   opts = opts or {}
   M.configured = true
   require('tessera_review.runtime').setup(opts)
+  require('tessera_review.browser_review').on_event = opts.on_event
   require('tessera_review.source').setup(opts.source)
   local host_adapter = opts.presentation
   if type(host_adapter) == 'table' and type(host_adapter.attach_panel) ~= 'function'
@@ -104,7 +105,10 @@ function M.setup(opts)
   require('tessera_review.last_turn').setup(opts.last_turn == true)
   command('BrowserReview', function() M.open() end)
   command('Review', function() M.choose_comparison() end)
-  command('BrowserReviewResult', function() require('tessera_review.browser_review').show_result() end)
+  command('BrowserReviewResult', function()
+    local origin = snapshot()
+    if origin then require('tessera_review.browser_review').show_result(origin) end
+  end)
   command('ReviewUncommitted', function() M.open(nil, { 'uncommitted' }) end)
   command('ReviewUnpushed', function() M.open(nil, { 'unpushed' }) end)
   command('ReviewAgent', function()

@@ -33,6 +33,22 @@ with tempfile.TemporaryDirectory(prefix="Tessera test ") as directory:
     assert "DEMO-1" in result
     install("--modules", "agent", check=True)
     assert (current / "bin/tessera-review").exists() and not (current / "review").exists()
+    tools = prefix / "fixture"
+    tools.mkdir()
+    for name in ("rex", "rex-open", "plannotator"):
+        fake = tools / name
+        fake.write_text('#!/bin/sh\nprintf "%s" "${BROWSER:-}"\n')
+        fake.chmod(0o755)
+    routed = dict(os.environ, PATH=str(tools) + ":" + os.environ["PATH"],
+                  TESSERA_PLANNOTATOR=str(tools / "plannotator"), BROWSER="", PLANNOTATOR_BROWSER="")
+    install("--modules", "rex,browser", env=routed, check=True)
+    for block, browser, override, expected in [
+        ("", "", "", ""), ("fixture", "", "", str(tools / "rex-open")),
+        ("fixture", "chosen", "", "chosen"), ("fixture", "", "chosen", ""),
+    ]:
+        result = subprocess.check_output([current / "bin/pln", "--version"], text=True,
+            env=dict(routed, REX_BLOCK=block, BROWSER=browser, PLANNOTATOR_BROWSER=override))
+        assert result == expected
     install("--profile", "full", check=True)
     home = prefix / "home"
     home.mkdir()

@@ -2,6 +2,12 @@
 
 [Modular installer](../../README.md) · [Mobile demo](../agent/README.md#mobile-demo)
 
+[Plannotator integration and limits](docs/plannotator-audit.md)
+
+In the modular editor, **Notifications** lists browser review outcomes
+per worktree. **Review → Browser result** shows the latest local output.
+An alert does not mean an agent has read or acted on feedback.
+
 The standalone installation below uses the legacy installer.
 
 A small integration module for a native [Plannotator](https://github.com/backnotprop/plannotator) setup with Codex or OpenCode.
@@ -14,7 +20,7 @@ Start with [installation and removal](docs/installation.md). Manual review works
 | --- | --- | --- |
 | Inspect local changes | [Manual CLI](docs/manual-review.md) | `pln uncommitted` opens a browser review from the current worktree. |
 | Comment in Neovim | [Optional plugin](nvim/README.md) | Select UI Core and the plugin separately. Save a draft without sending. |
-| Check a correction | [Editor workflow](nvim/README.md) | Open **Review → Check fixes** and compare the saved code before deciding. |
+| Check a correction | [Editor workflow](nvim/README.md) | Open **Review → Check fixes**, filter **Remaining** and inspect **Code** before deciding. |
 | Review the last iteration | [Last Turn](docs/last-turn.md) | Requires an explicit assignment and capture adapter. |
 | Update or remove | [Update and rollback](docs/installation.md#update-and-rollback) | Keep the checkout while the command links depend on it. |
 
@@ -55,7 +61,9 @@ Use [ordinary review and Send Feedback](docs/manual-feedback.md). Choose a conne
 
 Neovim can also draft [editor notes](docs/editor-notes.md) on ordinary files
 and either side of a diff, including deleted lines and selected commits. Saving
-is local; **Drafts** shows the notes. Confirm the selected batch and the
+is local. **Code** shows the original excerpt; **Back** returns to the note.
+Tap a draft heading in **Drafts** to edit it or change its inclusion.
+Confirm the selected batch and the
 assigned recipient to send through native Inbox. **Code changed** keeps an
 old anchor visible instead of moving or discarding it. Plannotator remains
 untouched and browser drafts stay independent.

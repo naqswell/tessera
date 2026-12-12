@@ -340,10 +340,14 @@ local function draw_native(r)
   -- Corner controls are touch targets: widen them with the chrome instead of
   -- keeping a three-cell glyph slot on a phone.
   local icon_width = math.max(4, math.min(6, math.floor((width - 6) / 4)))
-  local nav = { { id = 'nav:more', label = '≡', width = icon_width, enabled = true } }
+  local roomy = rows == 3 and width >= 43 and vim.g.tessera_task_navigation == true
+  if roomy then icon_width = 8 end
+  local nav = { { id = 'nav:more', label = roomy and 'Menu' or '≡', width = icon_width, enabled = true } }
   local project = (not back or r.keep_project) and return_to_project(r)
-  if back then nav[#nav + 1] = { id = back.key, label = '←', width = icon_width, enabled = back.enabled }
-  elseif not project and width >= 26 then nav[#nav + 1] = { id = 'nav:files', label = 'Files', width = 7, enabled = origin_valid(r) } end
+  local arrow = roomy and '← Back' or '←'
+  if back then table.insert(nav, 1, { id = back.key, label = arrow, width = icon_width, enabled = back.enabled })
+  elseif project then table.insert(nav, 1, { id = 'nav:files', label = arrow, width = icon_width, enabled = true })
+  elseif not project and width >= 26 then nav[#nav + 1] = { id = 'nav:files', label = 'Files', width = roomy and 9 or 7, enabled = origin_valid(r) } end
   local title = { id = 'nav:module', label = r.label, selected = true, enabled = true }
   nav[#nav + 1] = title
   -- Landscape with a software keyboard may leave just one chrome row.
@@ -361,9 +365,12 @@ local function draw_native(r)
       end
     end
   end
-  local project_label = back and (width >= 30 and 'Project' or '⌂') or '←'
-  nav[#nav + 1] = { id = project and 'nav:files' or 'nav:close', label = project and project_label or '×',
-    width = project and back and width >= 30 and 9 or icon_width, enabled = true }
+  if project and back then
+    nav[#nav + 1] = { id = 'nav:files', label = width >= 30 and 'Project' or '⌂',
+      width = width >= 30 and 9 or icon_width, enabled = true }
+  elseif not project then
+    nav[#nav + 1] = { id = 'nav:close', label = '×', width = icon_width, enabled = true }
+  end
   local fixed = 0
   for _, item in ipairs(nav) do if item.id ~= 'nav:module' then fixed = fixed + item.width end end
   title.width = math.max(1, width - fixed)

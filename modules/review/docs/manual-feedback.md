@@ -5,12 +5,12 @@ Use the normal Plannotator diff. Its existing **Send Feedback** button delivers 
 ## One-time connection and assignment
 
 1. Connect the chosen native Codex/OpenCode integration and start Plannotator Inbox on the task host; see [native setup](native-setup.md). Each intended Codex conversation must make a genuine native MCP call for the worktree before it becomes a live recipient. A manually spawned MCP client is not equivalent; reopen a conversation if its model-side tools have not loaded.
-2. In Neovim press **Review** and choose the intended connected recipient. The picker shows the harness and a distinct session prefix. It does not auto-select a sole candidate. **Inspect only** clears the assignment and opens local review. `:ReviewAgent` changes it later.
+2. In Neovim press **Review → Review in browser** and choose the intended connected recipient. The picker shows the harness and session. It does not auto-select a sole candidate. **Inspect only** clears the assignment and opens local review. `:ReviewAgent` changes it later.
 3. From a terminal instead, run `pln agent` once in the intended worktree and select its exact session. `pln agent --bind HOST SESSION` writes that exact assignment without querying the connected-session list; it is useful when the harness is not exposed there, but it does not certify native feedback delivery. `pln agent --clear` removes that worktree's assignment. Use one task per worktree; never choose by terminal recency. No agent is launched by selection.
 
 ## Every review
 
-**Choose the comparison → Review → add comments → Send Feedback → see the agent reply.**
+**Choose the comparison → Plannotator → add comments → Send Feedback → Review → Browser result.** Acceptance by Inbox is not an agent reply.
 
 Global comments are supported through the standard Comments → + Global comment controls. Line/file comments use the same native editor. The native browser tab title includes the assigned harness/session prefix. Final feedback goes to the recipient fixed when this review opened; changing the assignment affects later reviews.
 
@@ -21,6 +21,11 @@ Without an assignment this is local inspection; final output returns to the term
 Neovim also supports [editor notes](editor-notes.md): local drafts on ordinary files or either diff side, with explicit **Notes → Send N** delivery to the same assignment and native Inbox. Saving a draft never sends. This is a separate draft surface; browser and editor drafts are not synchronized.
 
 ## Decisions, status and retry
+
+On iPhone, dismiss the landscape keyboard with ✓ if Add Comment disappears.
+The native completion screen may say **Feedback Sent** even for local inspection.
+Check **Review → Browser result** in the originating worktree. **Local only**
+means no agent was notified. See the [Safari walkthrough](plannotator-audit.md).
 
 - Annotated feedback sends its native rendered message, including global/file/line notes.
 - Approve sends the native approval as a notification. It does not grant Git operations or request an edit on a bare approval; native wording handles notes.

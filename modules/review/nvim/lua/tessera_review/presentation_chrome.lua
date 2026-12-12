@@ -28,7 +28,7 @@ function M.attach(reader)
       end
       reader:back_to_source()
     elseif control.id == 'content' or control.id == 'title' then api.nvim_set_current_win(reader.win)
-    elseif control.id == 'close' then reader:close()
+    elseif control.id == 'close' then reader:request_close()
     else reader:invoke(control.action_id, reader.revision) end
   end
   function adapter.resized()
@@ -42,8 +42,8 @@ function M.attach(reader)
     adapter.width = api.nvim_win_get_width(win)
     local notice = kit and reader.status
     local corner = math.min(math.floor(width / 4), math.max(4, math.min(6, math.floor((width - 6) / 4))))
-    local items = { { id = 'actions', label = '≡', width = corner },
-      { id = 'content', label = '←', width = corner },
+    local items = { { id = 'content', label = '←', width = corner },
+      { id = 'actions', label = '≡', width = corner },
       { id = 'title', label = reader.label, width = width - 3 * corner },
       { id = 'close', label = '×', width = corner } }
     if notice then items[#items + 1] = { id = 'details', label = 'Details',
@@ -165,7 +165,7 @@ function M.attach(reader)
   map('<Tab>', function() move(1) end); map('<S-Tab>', function() move(-1) end)
   map('<Right>', function() move(1) end); map('<Left>', function() move(-1) end)
   map('<CR>', function() if valid() then activate(controls[focus]); draw() end end)
-  map('q', function() reader:close() end)
+  map('q', function() reader:request_close() end)
   local function press()
     local pos = vim.fn.getmousepos()
     local control, index = hit(pos)

@@ -147,7 +147,8 @@ local function read_summary(root, done, current, status_only)
     if current and not current() then return end
     local argv = { 'git', '-C', root, '--no-optional-locks', '-c', 'core.quotepath=false' }
     vim.list_extend(argv, args)
-    local ok = pcall(vim.system, argv, { text = false, timeout = 10000 }, vim.schedule_wrap(function(r)
+    local ok = pcall(vim.system, argv, { text = false, timeout = 10000,
+      env = { GIT_NO_LAZY_FETCH = '1' } }, vim.schedule_wrap(function(r)
       if current and not current() then return end
       if r.code ~= 0 or not r.stdout or #r.stdout > 500000 or vim.uv.fs_realpath(root) ~= root then
         done(); return
@@ -156,7 +157,7 @@ local function read_summary(root, done, current, status_only)
     end))
     if not ok then done() end
   end
-  local status = { 'status', '--porcelain=v2', '-z', '--branch', '--no-ahead-behind',
+  local status = { 'status', '--porcelain=v2', '-z', '--branch', status_only and '--ahead-behind' or '--no-ahead-behind',
     '--untracked-files=all', '--ignore-submodules=none' }
   git({ 'rev-parse', '--show-toplevel' }, function(path)
     if path ~= root .. '\n' then done(); return end
@@ -169,6 +170,11 @@ local function read_summary(root, done, current, status_only)
         elseif kind == '#' then
           info.head = line:match('^# branch%.oid (.+)$') or info.head
           info.branch = line:match('^# branch%.head (.+)$') or info.branch
+          if status_only then
+            info.upstream = line:match('^# branch%.upstream (.+)$') or info.upstream
+            local ahead, behind = line:match('^# branch%.ab %+(%d+) %-(%d+)$')
+            if ahead then info.ahead, info.behind = tonumber(ahead), tonumber(behind) end
+          end
         elseif kind == '?' then info.untracked = info.untracked + 1
         elseif kind == 'u' then info.conflicts = info.conflicts + 1
         elseif kind == '1' or kind == '2' then
@@ -208,6 +214,18 @@ end
 
 function M.project_summary(root, done, current)
   read_summary(root, done, current, true)
+end
+
+function M.branch_status(info)
+  if info.head == '(initial)' then return 'No commits', 'New' end
+  if info.branch == '(detached)' then return 'Detached HEAD', 'HEAD' end
+  if not info.upstream then return 'No upstream', '—' end
+  if not info.ahead then return 'Tracking status unavailable', '?' end
+  if info.ahead == 0 and info.behind == 0 then return 'In sync locally', '↑0 ↓0' end
+  local counts = {}
+  if info.ahead > 0 then counts[#counts+1] = '↑' .. info.ahead end
+  if info.behind > 0 then counts[#counts+1] = '↓' .. info.behind end
+  return ('%d ahead · %d behind'):format(info.ahead, info.behind), table.concat(counts, ' ')
 end
 
 function M.working_summary(root, done)

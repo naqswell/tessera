@@ -171,7 +171,7 @@ Do not infer device or browser routing from the selected layout.
 
 Shared navigation and module actions remain separate bands, fixed while content
 scrolls independently. Desktop keeps the activity rail and compact action row.
-Mobile uses `≡ | Files or Back | current module | Close`, then a bounded set of
+Mobile uses `≡ | Files | current module | Close` or `← | ≡ | current module | Close`, then a bounded set of
 priority actions plus `Actions`. Every omitted action remains in overflow.
 Never grow another toolbar row merely because a module adds an action.
 
@@ -195,19 +195,19 @@ replace the reader with a wall of stacked action tiles.
 Confirmed layout for the fixed module chrome:
 
 - Module root: `≡  Files  <module>  ×`
-- Project-start origin: `≡  <module>  ←`, with Close in the menu.
-- Nested view: `≡  ←  <module>  ×`
+- Project-start origin: `←  ≡  <module>`, with Close in the menu.
+- Nested view: `←  ≡  <module>  ×`
 - `≡` opens the navigation menu (modules, actions, close); the text `More` button
   is removed.
 - Files stays a visible primary button at the root and is not pushed into the
-  menu; inside a nested view the Back arrow takes its slot and Files remains a
+  menu; inside a nested view Back precedes the menu and Files remains a
   menu entry.
 - Back/Close menu entries keep text **and** gain `←`/`×` prefixes for
   recognition; corner icons are an additional affordance, not a replacement for
   accessible text.
 
 Implemented for the attached host chrome: the previous fixed Files/More text
-buttons are replaced by `≡`, optional `←`, module title and `×`. The menu keeps
+buttons are replaced by optional `←`, `≡`, module title and `×`. The menu keeps
 text entries with `←`/`×` prefixes. At a 20-cell chrome (Desktop 35) Files moves
 into the `≡` menu; at 26+ cells it stays a visible button. Host presentation,
 panel chrome, MVI, registry UI, empty menu, native panel and Review header
@@ -218,7 +218,7 @@ sizing and full-width title refinement also passed a fresh external run
 (`pilot-final-9vwrko5o`, `review-acceptance-run.wt7nRt`): 4-cell corners at
 chrome 20, 6-cell corners on phone/wide, full middle title, one-tap Back/Close,
 stable snapshots and clean processes. A local Rex window shows
-`≡ Files [Jira] ×` at the root and `≡ ← [Jira] ×` inside an issue.
+`≡ Files [Jira] ×` at the root and `← ≡ [Jira] ×` inside an issue.
 
 ### Mobile project start and standalone verification (2026-12-12)
 

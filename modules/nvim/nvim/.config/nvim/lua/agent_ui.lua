@@ -473,6 +473,10 @@ function M.mouse(button, double)
       return '<Cmd>lua AgentLayout.layout_menu()<CR>'
     end
     if state.more_first and pos.wincol >= state.more_first and pos.wincol < state.more_first + 8 then return '<Cmd>lua AgentLayout.menu()<CR>' end
+    if button == 'left' and not double and state.status_targets and #state.status_targets > 0 then
+      responsive.ignore_release = nil
+      return '<Cmd>lua AgentLayout.status_pointer("press")<CR>'
+    end
     return '<Ignore>'
   end
   if vim.o.laststatus == 3 and pos.screenrow == vim.o.lines - vim.o.cmdheight then return key end
@@ -486,9 +490,9 @@ function M.mouse(button, double)
       return '<Cmd>lua AgentLayout.toolbar_pointer("press")<CR>'
     end
     if vim.w[pos.winid].agent_mobile_navigation then
-      responsive.ignore_release = true
+      if double or button ~= 'left' then return '<Cmd>lua AgentLayout.navigation_pointer("cancel")<CR>' end
       return (vim.fn.mode() == 't' and '<C-\\><C-n>' or '')
-        .. '<Cmd>lua AgentLayout.navigation_click(' .. pos.wincol .. ',' .. pos.line .. ')<CR>'
+        .. '<Cmd>lua AgentLayout.navigation_pointer("press")<CR>'
     end
     if responsive.popup and pos.winid == responsive.popup.header_win then
       responsive.ignore_release = true
@@ -673,8 +677,7 @@ local function close_buffer(id, discard)
     if #M.closed_files > 20 then table.remove(M.closed_files, 1) end
     if state and state.file_returns then state.file_returns[id] = nil end
     if files and responsive.active() and responsive.state() == state then
-      state.files = files
-      responsive.files()
+      responsive.files(nil, files)
     end
   end
   vim.o.cmdheight = height
@@ -752,12 +755,12 @@ function M.tabline()
         .. '%@v:lua.AgentUI.inline_diff@[ ≡ Inline ]%X ') or ''
     local title = M.review and M.review.tab == api.nvim_get_current_tabpage() and M.review.title
       or ('Changes · ' .. vim.fn.fnamemodify(vim.fn.getcwd(), ':t'))
-    return '%#BufferLineBufferSelected# %<' .. title:gsub('%%', '%%%%')
+    return '%#BufferLineFill#%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' %X'
+      .. '%#BufferLineBufferSelected# %<' .. title:gsub('%%', '%%%%')
       .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.change_mode@ ' .. responsive.button_label('Compare') .. ' %X'
       .. '%@v:lua.AgentUI.staged@ ' .. responsive.button_label('Staged') .. ' %X'
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.edit_file@ ' .. responsive.button_label('Edit file') .. ' %X' or '')
-      .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' %X'
   end
   return _G.nvim_bufferline()
 end
@@ -1069,11 +1072,16 @@ end
 function M.diff() if responsive.active() then responsive.git('working') else review('working') end end
 function M.staged() if responsive.active() then responsive.git('staged') else review('staged') end end
 function M.prepare_commit() responsive.prepare_commit() end
+function M.task_workspace() responsive.task_workspace() end
+function M.notifications() responsive.notifications() end
+function M.switch_tasks() responsive.switch_tasks() end
+function M.publish() responsive.publish() end
 -- Native Git scopes are independent of optional review plugins.
 M.git_descriptions = {
   diff = 'Tracked edits not yet staged',
   staged = 'What the next commit includes',
   prepare_commit = 'Stage, preview and commit locally',
+  publish = 'Push, pull request and GitHub Actions',
   compare_branches = 'Compare two committed versions',
   commits = 'Changes made by one commit',
   history = 'Past versions of this file',
@@ -1504,6 +1512,9 @@ function M.build_menu()
   for _, key in ipairs({ 'files', 'find', 'search', 'terminal' }) do
     add('General', labels[key], 'AgentUI.' .. key .. '()')
   end
+  add('General', 'Task workspace', 'AgentUI.task_workspace()')
+  add('General', 'Switch task', 'AgentUI.switch_tasks()')
+  add('General', 'Notifications', 'AgentUI.notifications()')
   add('General', 'Layout', 'AgentLayout.layout_menu()')
   add('General', 'Codex usage', 'AgentUI.codex_usage()')
   add('General', 'Claude usage', 'AgentUI.claude_usage()')
@@ -1527,7 +1538,7 @@ function M.more(surface)
   else M.build_menu(); require('media_preview').popup('AgentMenu') end
 end
 
-function M.render()
+function M.render(targets)
   local panel = responsive.native_panel()
   if panel then
     local attached = panels.current()
@@ -1553,6 +1564,15 @@ function M.render()
     end
     if state.notice then text = state.notice end
     local chrome = responsive.chrome(state)
+    if chrome.task_bar and state.task_root and not state.notice and not pdf and not responsive.selecting(state) then
+      return responsive.task_strip(state, text, targets)
+    end
+    if responsive.selecting(state) then
+      local anchor, line = vim.fn.getpos('v')[2], cursor[1]
+      text = state.line_pick == 'pending' and 'Tap first line'
+        or ('%s %d–%d'):format(state.line_pick == 'start' and 'Set start' or state.line_pick and 'Set end' or 'Lines',
+          math.min(anchor, line), math.max(anchor, line))
+    end
     local emergency = chrome.top == 0 or (chrome.compact and chrome.toolbar == 0 and vim.o.columns < 24)
     return '%#StatusLine# %<' .. text:gsub('%%', '%%%%') .. (pdf and (' PDF %d/%d'):format(pdf.page, pdf.pages) or '')
       .. '%=' .. (vim.o.columns >= 60 and state.kind == 'editor' and not state.start and (' Ln ' .. cursor[1] .. ' ') or '')
@@ -1685,7 +1705,29 @@ function M.setup(options)
     end, { expr = true })
   end
   map({ 'n', 'i', 't' }, '<LeftMouse>', function() return M.mouse('left', false) end, { expr = true })
+  map({ 'x', 's' }, '<LeftMouse>', function()
+    local state, pos = responsive.state(), vim.fn.getmousepos()
+    if not responsive.selecting(state) then return '<LeftMouse>' end
+    if pos.winid == state.navigation or (state.selection_header and pos.winid == state.tabs) then
+      local visual = vim.fn.mode():match('^[sS\19]') and '<C-g>' or ''
+      return visual .. '<Cmd>lua AgentLayout.navigation_pointer("press")<CR>'
+    end
+    if pos.winid == state.win and state.line_pick and vim.fn.mode() == 'V' then
+      return '<Cmd>lua AgentLayout.pick_line()<CR>'
+    end
+    return '<LeftMouse>'
+  end, { expr = true })
+  map({ 'x', 's' }, '<LeftRelease>', function()
+    if responsive.nav_press then return '<Cmd>lua AgentLayout.navigation_pointer("release")<CR>' end
+    return '<LeftRelease>'
+  end, { expr = true })
+  map({ 'x', 's' }, '<LeftDrag>', function()
+    if responsive.nav_press then return '<Cmd>lua AgentLayout.navigation_pointer("cancel")<CR>' end
+    return '<LeftDrag>'
+  end, { expr = true })
   map({ 'n', 'i', 't' }, '<LeftRelease>', function()
+    if responsive.status_press then return '<Cmd>lua AgentLayout.status_pointer("release")<CR>' end
+    if responsive.nav_press then return '<Cmd>lua AgentLayout.navigation_pointer("release")<CR>' end
     if changes_page.press then return '<Cmd>lua require("mobile_changes").pointer("release")<CR>' end
     if responsive.inline_press then return '<Cmd>lua AgentLayout.inline_pointer("release")<CR>' end
     if responsive.tab_press then
@@ -1711,10 +1753,12 @@ function M.setup(options)
     return '<LeftRelease>'
   end, { expr = true })
   map({ 'n', 'i', 't' }, '<LeftDrag>', function()
+    if responsive.status_press then return '<Cmd>lua AgentLayout.status_pointer("cancel")<CR>' end
     if changes_page.press then return '<Cmd>lua require("mobile_changes").pointer("cancel")<CR>' end
     if responsive.inline_press then return '<Cmd>lua AgentLayout.inline_pointer("cancel")<CR>' end
     if responsive.tab_press then return '<Cmd>lua AgentLayout.tab_pointer("cancel")<CR>' end
     if responsive.toolbar_press then return '<Cmd>lua AgentLayout.toolbar_pointer("cancel")<CR>' end
+    if responsive.nav_press then return '<Cmd>lua AgentLayout.navigation_pointer("cancel")<CR>' end
     if M.module_press then return '<Cmd>lua AgentUI.module_activity_pointer("cancel")<CR>' end
     if panels.owns_pointer(vim.fn.getmousepos().winid) then return panels.capture_pointer('cancel') end
     return '<LeftDrag>'
@@ -1723,6 +1767,15 @@ function M.setup(options)
   map({ 'n', 'i', 't' }, '<RightMouse>', function() return M.mouse('right', false) end, { expr = true })
   if vim.fn.exists(':Changes') ~= 2 then
     api.nvim_create_user_command('Changes', M.diff, { desc = 'Open working changes' })
+  end
+  if vim.fn.exists(':TaskWorkspace') ~= 2 then
+    api.nvim_create_user_command('TaskWorkspace', responsive.task_workspace, { desc = 'Open the current task workspace' })
+  end
+  if vim.fn.exists(':Tasks') ~= 2 then
+    api.nvim_create_user_command('Tasks', responsive.switch_tasks, { desc = 'Switch between open worktrees' })
+  end
+  if vim.fn.exists(':TaskNotifications') ~= 2 then
+    api.nvim_create_user_command('TaskNotifications', responsive.notifications, { desc = 'Open worktree notifications' })
   end
   -- Historical native-Git alias; never replace a user/plugin-owned command.
   if vim.fn.exists(':ReviewScope') ~= 2 then

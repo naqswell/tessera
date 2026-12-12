@@ -11,9 +11,13 @@ feedback, but they are drafted locally first. Saving a note never sends it.
 2. Select one line or a visual range.
 3. Press **Note** (`:ReviewNote`, or `Space n c`; a visual selection keeps its
    range) and write the comment.
-4. Choose **Send note** to send this comment, or **Save draft** to keep it.
+4. In the Review plugin, **Code** shows the original excerpt. Use **Back**
+   to return to the editor, then **Save draft** to keep the comment locally.
+5. To review just this new comment for delivery, choose **Send…** instead.
+   To review saved comments, open **Review → Drafts** and tap a heading or
+   the first line of its text. **Remove** asks for confirmation.
 
-`Send note` saves first and then opens the confirmation for exactly the current
+**Send…** saves first and then opens the confirmation for exactly the current
 comment. Existing drafts are never added silently. `Save draft` only stores a
 draft locally; it never sends and never changes the assignment.
 

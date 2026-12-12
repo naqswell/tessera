@@ -7,6 +7,156 @@ The standalone installation below uses the legacy installer.
 A mouse-friendly Neovim setup for macOS with a VS Code / IntelliJ IDEA-inspired layout.
 The same configuration adapts to desktop windows and phone terminals.
 
+## Task workspace
+
+Open **Task** on the mobile project screen, **Task workspace** from the editor's
+General menu, or use `:TaskWorkspace` in a project file. The editor alone
+provides Git summaries and actions. The [modular installer](../../README.md)
+adds Jira, Agent and Review through their project status providers. Removing
+one from the selection removes its contribution on the next editor launch.
+There is no separate workspace database or setup step.
+
+The first action is suggested from available local information:
+conflicts, requests for attention (such as a waiting agent or open remarks),
+unstaged edits, staging or branch status. The **Next** detail names the
+module or Git state behind the suggestion. It does not send or publish.
+Notifications keep the visible event and cursor anchored as newer events
+arrive, while that event remains in the session history.
+Use **Refresh** to reread the worktree and module summaries. The active Jira
+issue is a navigation aid, not an automatic binding to a branch or agent.
+
+### One-handed navigation
+
+The modular editor shows a bottom bar on Project and in files at 34 or
+more columns with at least 15 usable rows. Files stays left. **Agent**
+opens the linked Rex shell when configured, otherwise the Agent panel.
+**Task → Agent** always targets the panel. **Diff** becomes **Changes**
+at 37 columns. Buttons highlight on press; dragging cancels the tap.
+Compact layouts give space back to the editor. Disable
+the bar with `task_navigation = false` in the modular `local.lua`.
+
+When available, **← Back** is the first control at the left edge of the header.
+The far-right **×** closes the active file. On narrow screens use **More → Close file**.
+In Changes, wider arrow targets take priority over extra review shortcuts.
+Use **More** for actions that do not fit the current width.
+On full-height mobile panels from 43 columns, the modular layout widens
+the corner controls. In Review, tap **Code** to inspect a note's original
+excerpt and **← Back** to resume writing.
+In ordinary files this layout folds the action toolbar into the file header,
+freeing three rows. **More → General → Show toolbar** restores it. Drag over
+text to reveal **Copy**, **Add note** (when available on a saved
+file) and **Done**. For a range longer than the viewport, choose **More →
+Select lines**, tap the first line, scroll, then tap the last line. Only
+this mode offers **Start** or **End** to choose the endpoint to adjust.
+When the bottom bar is hidden and the file tabs fit at 29+ columns,
+selection actions use the tab row. **Done** restores the tabs. With the
+keyboard open, the compact header keeps **Save** available from 31
+columns on editable text files with the action toolbar collapsed.
+
+**Task → Switch task**, **General → Switch task** or `:Tasks` groups listed
+files by canonical Git worktree. Each entry shows the most recently
+visited file, available branch and notification status; `●` indicates
+unsaved changes. Selection restores that file's saved view in this editor.
+**Browse worktrees** opens Files for another local checkout without changing
+branches or the working directory. Choose a file there to make it active.
+On mobile, each editor tab keeps a separate Files view per worktree.
+For example, browse a folder in checkout A, open a file in B, then switch
+back to A and tap **Files** to resume that folder. Opening a preview in
+another checkout pins the previous checkout's preview. **←** uses the
+specific view from which the file was opened.
+This list uses the current Neovim session, not other editor processes.
+
+For one-tap access, use **Switch** in the task bar or, when Agent and
+Review fill that bar, in the status line. A number beside the agent state
+counts unread events in the current worktree. Tap the count to open
+Notifications. With no unread events, tap the agent state to open Task.
+On narrow screens **Busy**, **Ask** and **Err** indicate work in progress,
+a reply request and an error respectively.
+
+## Rex task tabs
+
+Select `rex` in the modular installer and start `tessera` in a Rex terminal
+at the project root. Open **Task → Prepare tabs**. The existing terminal
+stays in focus. Two full-width tabs are created in its Rex session:
+
+- **Agent terminal** opens a shell at the worktree. Run or resume the
+  intended agent yourself. A tab is not an agent assignment.
+- **Logs** opens another shell for a log command, or follows a configured
+  file with `/usr/bin/tail -n 100 -F`. To opt in, add this field to the
+  table in `~/.config/tessera/local.lua` before creating the tab:
+
+```lua
+return {
+  rex_logs = {
+    ["/absolute/worktree"] = "/absolute/path/to/app.log",
+  },
+}
+```
+
+Use the canonical worktree path and an existing regular file. Configuration
+applies on creation; close the old Logs tab yourself before changing its
+command. Selecting either row creates only that tab if needed. Use Rex's
+tab picker to switch back without interrupting a process. At a shell prompt
+in either tab, `tessera editor` focuses the original editor block. To edit
+a file literally named `editor`, use `tessera -- editor`.
+
+Links are scoped to the editor's `REX_BLOCK` and worktree. Under
+`stdpath('state')/rex-workspaces`, Tessera stores returned block IDs and
+pending creation keys, not terminal contents. Renaming tabs preserves
+links. Closed tabs can be recreated. A tab moved to another session must
+be returned first. On an uncertain creation, inspect Rex before choosing
+**Reset link**; this forgets the pending creation without closing any tabs.
+No client selection or Rex keyboard configuration is required. To remove
+the integration, close unwanted tabs in Rex, deselect `rex`, and optionally
+remove the saved links after closing the editor.
+
+## Notifications and Rex
+
+Open **Project → Notifications** (30 columns or wider), **Task → Notifications**,
+**General → Notifications** or `:TaskNotifications`. Each view filters the
+editor's last 60 events to one canonical worktree. Tap an event to mark it
+read and open the corresponding section in its current state. **Mark all
+read** covers only this worktree's listed events. Reading is local and does
+not acknowledge messages to an agent. Editor exit discards history.
+
+The modular launcher connects Agent and Review events: observed turn endings,
+reply requests from a matching activity adapter, plan results and completed
+browser reviews. Publication adds successful pushes and PRs. **CI status**
+records failures, timeouts and action requests on demand, once per retained
+run attempt. There is no background GitHub polling.
+
+With `./install.sh --modules nvim,agent,review,rex,browser` and `REX_BLOCK`
+present, the launcher enables [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status).
+One record per editor aggregates its worktrees. Unread questions take
+precedence over errors, then results. Otherwise it shows observed active
+work or clears the record. Only generic status and an unread count leave
+the editor, without paths, issue text, comments or session IDs. The
+terminal controls presentation; this is not a locked-phone push service.
+No Rex client routing or Remote Control is required for status.
+
+Disable it by returning `rex_status = false` alongside existing options
+in `~/.config/tessera/local.lua`, then restart the editor. Deselecting
+`rex` also disables reporting. Normal exit clears only Tessera's own
+record. Local notifications remain available without Rex.
+
+## GitHub publication
+
+On a mobile project screen with at least 30 columns, **Publish** sits next
+to **Git**. **Branch status** also works offline without GitHub or `gh`.
+It compares HEAD with the local upstream reference, which can differ from
+the publication target. Refresh rereads local Git state without fetching.
+
+**Prepare commit → Message** suggests an editable subject from the staged
+file or count. Commit remains local. In the Git or Changes menu choose
+**Publish** with a named branch and a single GitHub.com `origin` push URL
+(HTTPS or SSH). **Push** previews the branch, commit and recent history
+before a normal single-branch push. No force push or automatic upstream setup.
+**Create PR** requires the current commit already on that remote branch.
+Edit the title, then confirm the default base branch and head. GitHub
+resolves the branch at creation time. **CI status** reads up to 20 GitHub
+Actions runs for the local HEAD. PR and CI require an authenticated `gh`
+on PATH. The installer does not configure authentication or change remotes.
+
 Start with [installation](#installation), [choosing modules](docs/install-together.md)
 or the [phone controls](nvim/.config/nvim/README.md). Use the documentation
 from the same revision as your checkout.
@@ -141,7 +291,7 @@ Plannotator requires the independently installed [Tessera Review](https://github
 
 Use **Changes → Compare** or **More → Compare changes** to switch scope. Select a commit to inspect its files and diff. Merge commits compare against their first parent; selection does not check out or edit the worktree.
 
-With the Review plugin and browser provider enabled, **Review** opens the browser workflow and **Review hub** opens the editor overview. On a phone, find **Inbox** in General.
+**Review** opens the editor overview. With browser review enabled choose **Review in browser** there, or **Plannotator** directly from the comparison menu. On a phone, find **Inbox** in General.
 
 Choose a comparison in Neovim, then press **Review**. On an ordinary file Review opens the explicit Review scope list; inside an explicit Changes range it opens Plannotator for that exact range. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
 

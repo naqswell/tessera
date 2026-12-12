@@ -94,7 +94,8 @@ handle:dispose()
   override callbacks. Disabled actions are visibly unavailable and never run.
   An action may include `unavailable_reason`, a module-supplied display string
   for its disabled state; the host does not derive a domain explanation.
-- Surface names are exactly `activity`, `general`, and `context`. Activity is
+- Surface names are `activity`, `general`, `context` and, on hosts advertising
+  `task_actions == 1`, `task`. Activity is
   desktop navigation; General is shared by desktop More and mobile General;
   Context is the applicable native context menu. The host may put overflow in
   its existing menus, but may not invent extra module actions or separate
@@ -121,15 +122,22 @@ disabled placeholders, or startup side effects.
 
 ## Optional mobile project status
 
-`handle:project_status(entry_id, function(root, read, publish) ... end)`
+`handle:project_status(entry_id, function(root, read, publish, surface) ... end)`
 links one local entry to a project summary. Register before the first
 update. `root` is the canonical Git worktree. When `read` is false use
 cached state only. A tap on the project title permits a fresh local read;
 `vim.g.tessera_project_status = true` also permits it on entry and focus.
 Never send, bind, launch a browser or contact a provider for a summary.
 
-Call `publish(detail, compact_detail)` on the main loop with plain text
-(128 bytes maximum each). Both must describe the same worktree. Only the
+Call `publish(detail, compact_detail, extra, attention, destination)` on the main loop
+with plain text (128 bytes maximum each). All fields describe the same
+worktree. For `surface == 'task'` the host also displays optional `extra`
+and may offer `attention` as the next step. This hint navigates to the
+registered activity entry using a fresh source capture. A module can supply
+an optional local `destination` entry ID on the `task` surface for a more
+specific route. Only enabled navigation entries of that same provider may
+be used; never register send or mutation actions on this surface. A task
+visit requests a local read. For the project screen only the
 first fitting detail is displayed, and neither changes the label used for
 dispatch or the button geometry. Updates from another visit, an older
 refresh or a disposed provider are ignored. No plugin code runs while

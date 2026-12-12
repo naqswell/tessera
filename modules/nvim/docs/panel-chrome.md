@@ -33,6 +33,9 @@ attachments return nil. Reattaching the same content identity and ID returns
 the same handle. A conflicting live attachment in that tab is rejected.
 Detach is repeatable and closes only the handle's chrome; the module owns its
 content and cancellation. Close actions invoke the supplied callback.
+The callback may ask about unsaved edits before disposing the panel.
+In the modular three-row mobile header from 43 columns, Back, Menu and
+Close each occupy eight columns.
 
 ## Windows and navigation
 
@@ -51,9 +54,9 @@ module targets use `action:` followed by the supplied stable action ID.
 Find the normal chrome window through its window role and content-window
 reference; do not assume a window count or infer source context from chrome.
 
-Fixed navigation is `≡ / Files / selected module / ×`. Nested actions can
-replace Files with `←`; below 26 cells Files stays in the menu. At a project
-start origin, the root shows `≡ / selected module / ←` with explicit Close
+Fixed navigation is `≡ / Files / selected module / ×`. Nested actions use
+`← / ≡ / selected module / ×`; below 26 cells Files stays in the menu. At a project
+start origin, the root shows `← / ≡ / selected module` with explicit Close
 in the menu. The arrow returns to the project without disposing the reader.
 A second bounded band holds
 high-priority actions and Actions overflow. Every action is available in

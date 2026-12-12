@@ -10,14 +10,14 @@ local function presentation(reader)
     if id == 'close' then closed = true end
     actions[#actions + 1] = { id = id, label = action.label, enabled = action.enabled ~= false,
       busy = action.busy == true, checked = action.checked, unavailable_reason = action.unavailable_reason,
-      first_row = action.first_row, last_row = action.last_row,
+      first_row = action.first_row, last_row = action.last_row, row_only = action.row_only,
       primary = action.primary == true, priority = action.priority or 0, run = function() reader:invoke(id, revision) end }
   end
   -- Consistent primary Close for every attached reader, independent of domain
   -- actions and still available when a feature action is unavailable.
   if not closed then
     actions[#actions + 1] = { id = 'close', label = 'Close', enabled = true, priority = 1000,
-      primary = true, run = function() reader:close() end }
+      primary = true, run = function() reader:request_close() end }
   end
   return { revision = revision, actions = actions, status = reader.status }
 end
@@ -113,7 +113,7 @@ function M.install(reader)
       if not self.rollback_pending then
         handle = require('tessera_review.host').attach({
           version = 1, id = 'review', label = self.label, tab = self.tab,
-          win = self.win, buf = self.buf, origin = self.origin, close = function() self:close() end,
+          win = self.win, buf = self.buf, origin = self.origin, close = function() self:request_close() end,
         })
       end
       if not intact() or not handle then return false end

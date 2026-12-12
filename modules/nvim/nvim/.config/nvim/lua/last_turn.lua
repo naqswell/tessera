@@ -326,8 +326,9 @@ local function last_turn_tabline()
   if M.new_changes then
     buttons = '%@v:lua.AgentUI.last_turn_new@ ' .. responsive.badge('New changes', 'new_changes') .. ' ' .. buttons
   end
-  return '%#BufferLineBufferSelected# %< Changes · Last Turn ' .. status
-    .. '%#BufferLineFill#%=' .. buttons .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' %X'
+  return '%#BufferLineFill#%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' %X'
+    .. '%#BufferLineBufferSelected# %< Changes · Last Turn ' .. status
+    .. '%#BufferLineFill#%=' .. buttons
 end
 
 function M.tabline() if M.open and not M.open.mobile and M.open.tab == api.nvim_get_current_tabpage() then return last_turn_tabline() end end

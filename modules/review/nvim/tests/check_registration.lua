@@ -286,6 +286,11 @@ local ok, error = xpcall(function()
   runtime.capabilities.browser = false
   presentation = registration.handle.spec.refresh(host.capture_context(origin.win))
   assert(action(presentation, 'browser').enabled == false)
+  assert(action(presentation, 'hub').label == 'Review')
+  assert(action(presentation, 'browser').label == 'Plannotator')
+  for _, entry in ipairs(presentation.entries) do
+    if entry.id == 'browser' then assert(not vim.tbl_contains(entry.surfaces, 'activity')) end
+  end
   assert(action(presentation, 'notes').enabled and action(presentation, 'last-turn').enabled)
   vim.env.TESSERA_NVIM_REVIEW = 'none'
   setup({ notes = false, last_turn = false }); origin = warm_source()

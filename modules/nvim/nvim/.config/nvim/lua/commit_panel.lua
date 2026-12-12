@@ -165,7 +165,15 @@ function M.open(host, root, on_changed)
   end
   compose = function(next_preview)
     local current, k = guard(), key()
-    host.touch_input({ prompt = 'Commit message', default = messages[k] or '', touch = true,
+    local suggestion = ''
+    if #state.staged == 1 then
+      local item = state.staged[1]
+      local verb = ({ A = 'Add', D = 'Remove', R = 'Rename' })[item.code:sub(1, 1)] or 'Update'
+      suggestion = verb .. ' ' .. text(vim.fs.basename(item.path))
+    elseif #state.staged > 1 then
+      suggestion = ('Update %d files'):format(#state.staged)
+    end
+    host.touch_input({ prompt = 'Commit message', default = messages[k] or suggestion, touch = true,
       submit = next_preview and 'Preview' or 'Save' }, function(value)
       if not current() or not value then return end
       if not value:match('%S') or value:find('[\r\n%z]') or #value > 4096 then

@@ -13,6 +13,57 @@ PROFILES = dict(minimal="nvim", default="nvim,review,agent", full="nvim,review,a
 CHOICES = ("nvim", "review", "agent", "jira", "rex", "browser")
 
 
+def builds(prefix):
+    for path in sorted(prefix.glob("build-*")):
+        if not path.is_symlink() and (path / "selection.json").is_file():
+            yield path
+
+
+def activate(dest, active):
+    temp = tempfile.mkdtemp(dir=dest.parent)
+    try:
+        link = Path(temp) / "activate"
+        link.symlink_to(dest)
+        link.replace(active)
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def doctor(dest):
+    selected = set(json.loads((dest / "selection.json").read_text()))
+    print("Build:", dest)
+    print("Modules:", ", ".join(sorted(selected)))
+    required = ["git"]
+    if selected & {"nvim", "agent", "rex"}:
+        required += ["nvim", "bin/tessera", "config/tessera/init.lua", "config/tessera/host.lua"]
+        for module in ("agent", "review", "jira"):
+            if module in selected or (module == "review" and "browser" in selected):
+                required.append(f"{module}/lua/tessera_{module}/init.lua")
+    if selected & {"agent", "review", "browser"}:
+        required += ["bin/pln", "bin/tessera-review"]
+    if "jira" in selected:
+        required += ["bin/tessera-jira-access", "bin/tessera-jira-handoff"]
+    if "browser" in selected:
+        required.append("plannotator")
+    if "rex" in selected:
+        required += ["rex", "rex.lua"]
+    missing = []
+    for name in required:
+        path = dest / name
+        if name.endswith(".lua"):
+            ok = path.is_file() and os.access(path, os.R_OK)
+        elif "/" in name:
+            ok = path.is_file() and os.access(path, os.X_OK)
+        else:
+            ok = shutil.which(name)
+        print("OK" if ok else "Missing", name)
+        if not ok:
+            missing.append(name)
+    print("GitHub CLI (optional):", shutil.which("gh") or "missing")
+    print("Rex terminal:", "yes" if os.getenv("REX_BLOCK") else "no")
+    raise SystemExit(int(bool(missing)))
+
+
 def select(parser, args, active):
     interactive = not (args.update or args.profile or args.modules is not None)
     if args.update:
@@ -74,8 +125,40 @@ def build(enabled, dest):
             rust(modules / "jira" / part, "tessera-jira-" + part)
     if "rex" in enabled:
         shutil.copy2(modules / "nvim/rex/.config/rex/init.lua", dest / "rex.lua")
+        if "browser" in enabled:
+            # Scope routing to this build's pln, not all processes started by Neovim.
+            alias = shutil.which("rex-open")
+            if not alias:
+                alias = dest / "rex-open"
+                alias.symlink_to(Path(shutil.which("rex")).absolute())
+            pln = commands / "pln"
+            pln.rename(dest / "pln-native")
+            pln.write_text(f"""#!/bin/sh
+set -eu
+if [ -n "${{REX_BLOCK:-}}" ] && [ -z "${{BROWSER:-}}" ] && [ -z "${{PLANNOTATOR_BROWSER:-}}" ]; then
+  export BROWSER={shlex.quote(str(Path(alias).absolute()))}
+fi
+exec {shlex.quote(str(dest / 'pln-native'))} "$@"
+""")
+            pln.chmod(0o755)
     if "nvim" not in enabled:
         return
+    shutil.copy2(ROOT / "scripts/install.py", dest / "manage.py")
+    launcher = commands / "tessera"
+    launcher.write_text(f"""#!/bin/sh
+set -eu
+export TESSERA_BUNDLE={shlex.quote(str(dest))}
+case "${{1:-}}" in
+  doctor|modules|rollback) exec python3 "$TESSERA_BUNDLE/manage.py" "$@" ;;
+  editor)
+    if [ "$#" = 1 ] && [ -f "$TESSERA_BUNDLE/rex.lua" ]; then
+      case "${{REX_BLOCK:-}}/${{TESSERA_REX_EDITOR:-}}" in
+        block:*/block:*) exec rex --autostart=false focus -s "$REX_BLOCK" "$TESSERA_REX_EDITOR" ;;
+      esac
+    fi ;;
+esac
+""")
+    launcher.chmod(0o755)
     config = dest / "config/tessera"
     shutil.copytree(modules / "nvim/nvim/.config/nvim", config,
                     ignore=shutil.ignore_patterns("tests", "__pycache__"))
@@ -89,11 +172,7 @@ def build(enabled, dest):
             plugin = modules / name / "nvim/plugin"
             if plugin.exists():
                 shutil.copytree(plugin, dest / name / "plugin")
-    launcher = commands / "tessera"
-    launcher.write_text(f"""#!/bin/sh
-set -eu
-export TESSERA_BUNDLE={shlex.quote(str(dest))}
-export PATH="$TESSERA_BUNDLE/bin:$PATH"
+    launcher.write_text(launcher.read_text() + f"""export PATH="$TESSERA_BUNDLE/bin:$PATH"
 export TESSERA_USER_CONFIG="${{XDG_CONFIG_HOME:-$HOME/.config}}/tessera/local.lua"
 export TESSERA_NVIM_REVIEW={'plannotator' if 'browser' in enabled else 'none'}
 export NVIM_APPNAME=tessera XDG_CONFIG_HOME="$TESSERA_BUNDLE/config"
@@ -108,14 +187,41 @@ def main():
     group.add_argument("--profile", choices=PROFILES)
     group.add_argument("--modules", help="comma-separated: " + ",".join(CHOICES))
     group.add_argument("--update", action="store_true", help="rebuild previous selection")
+    group.add_argument("--rollback", metavar="BUILD")
+    group.add_argument("--list-builds", action="store_true")
+    group.add_argument("--doctor", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/opt/tessera")
-    args = parser.parse_args()
+    if Path(__file__).name == "manage.py":
+        import sys
+        opts = {"doctor": "--doctor", "modules": "--list-builds", "rollback": "--rollback"}
+        if len(sys.argv) < 2 or sys.argv[1] not in opts or len(sys.argv) != (3 if sys.argv[1] == "rollback" else 2):
+            parser.error("Use tessera doctor, modules or rollback BUILD")
+        args = parser.parse_args(["--prefix", str(ROOT), opts[sys.argv[1]], *sys.argv[2:]])
+    else:
+        args = parser.parse_args()
     prefix = args.prefix.expanduser().resolve()
     active = prefix / "current"
     if os.path.lexists(active) and not (active.is_symlink() and
             active.resolve().parent == prefix and (active / "selection.json").is_file()):
         parser.error(f"Unmanaged destination: {active}")
+    if args.list_builds:
+        for dest in builds(prefix):
+            print("*" if dest == active.resolve() else " ", dest.name,
+                  ", ".join(json.loads((dest / "selection.json").read_text())))
+        return
+    if args.rollback is not None:
+        dest = next((d for d in builds(prefix) if d.name == args.rollback), None)
+        if not dest:
+            parser.error("Choose an installed build from --list-builds")
+        print("Activate:", dest)
+        if not args.dry_run:
+            activate(dest, active)
+        return
+    if args.doctor:
+        if not active.exists():
+            parser.error("No active build")
+        doctor(active.resolve())
     chosen, enabled = select(parser, args, active)
     if args.dry_run:
         return
@@ -128,9 +234,7 @@ def main():
     try:
         build(enabled, dest)
         (dest / "selection.json").write_text(json.dumps(sorted(chosen)) + "\n")
-        link = dest / ".activate"
-        link.symlink_to(dest)
-        link.replace(active)
+        activate(dest, active)
     except Exception:
         shutil.rmtree(dest)
         raise

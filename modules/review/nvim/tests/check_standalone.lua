@@ -279,6 +279,35 @@ local ok, error = xpcall(function()
   browser.open(root, { '--output=unexpected' }); flush()
   assert(#calls == before, 'revision option reached Git')
 
+  setup(); focus_source()
+  vim.cmd('ReviewHub'); flush()
+  local function active(kind)
+    for item in pairs(panel.readers) do
+      if item.tab == api.nvim_get_current_tabpage() and item.kind == kind then return item end
+    end
+    assert(false, 'missing active ' .. kind)
+  end
+  local hub = active('review-hub')
+  action(hub, 'browser-result')
+  local receipt = active('review-result')
+  local body = table.concat(api.nvim_buf_get_lines(receipt.buf, 0, -1, false), '\n')
+  assert(body:find('Inbox accepted feedback', 1, true) and body:find('retained', 1, true))
+  action(receipt, 'back')
+  assert(active('review-hub') == hub)
+  browser.show_result({ root = root .. '/other' })
+  assert(active('review-hub') == hub, 'receipt leaked to another worktree')
+  action(hub, 'browser')
+  assert(menus[#menus].opts.prompt == 'Review comparison')
+  local start = #calls
+  select(3)
+  assert(#calls > start and calls[#calls].command[2] == 'review'
+    and calls[#calls].command[#calls[#calls].command] == 'staged', 'scope was lost')
+  action(hub, 'browser')
+  hub:close(); flush()
+  start = #calls
+  select(1)
+  assert(#calls == start, 'expired hub launched review')
+
   -- Delayed help/process callbacks from a torn-down generation do nothing.
   defer = true; runtime.probed = false
   notes.list({ root = root })

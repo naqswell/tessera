@@ -15,6 +15,17 @@ function M.changed(root)
   end
 end
 
+-- A native decision can arrive after navigation. Never reopen a reader or
+-- replace a dialog. Inactive hubs pick up the result on their next paint.
+function M.browser_completed(root)
+  for reader in pairs(require('tessera_review.panel').readers) do
+    if reader.kind == 'review-hub' and reader:valid() and reader.source.root == root
+      and api.nvim_get_current_win() == reader.win and reader.repaint_result then
+      reader.repaint_result()
+    end
+  end
+end
+
 local function object(value) return type(value) == 'table' and value or nil end
 local function text(value) return vim.fn.strtrans(tostring(value)) end
 local function turn_summary(turn)
@@ -105,15 +116,76 @@ function M.open(origin)
       reader:set(lines, controls, false)
       return
     end
+    -- Keep touch order independent of the priority used by compact chrome.
+    local rows = {}
     local function row(id, label, detail, priority, run)
-      local first = #lines + 1
-      lines[first] = ' › ' .. label
-      lines[first + 1] = '   ' .. detail
-      controls[#controls + 1] = { id = id, label = label, first_row = first,
-        last_row = first + 1, priority = priority, run = run }
+      rows[id] = { id = id, label = label, detail = detail, priority = priority, run = run }
+    end
+    local function group(title, ids)
+      local first = true
+      for _, id in ipairs(ids) do
+        local item = rows[id]
+        if item then
+          if first and title then lines[#lines + 1] = ' ' .. title end
+          first = false
+          item.first_row = #lines + 1
+          lines[#lines + 1] = ' › ' .. item.label
+          lines[#lines + 1] = '   ' .. item.detail
+          item.last_row = #lines
+          item.detail = nil
+          controls[#controls + 1] = item
+        end
+      end
     end
     local turn_data, drafts = data.turn, data.notes
     local latest = turn_data and (object(turn_data.current) or object(turn_data.latest))
+    local recipient = drafts and object(drafts.recipient)
+    recipient = recipient and (object(recipient.to) or recipient)
+    if recipient and (type(recipient.host) ~= 'string' or type(recipient.session) ~= 'string') then recipient = nil end
+    lines[1] = ' Project: ' .. text(vim.fs.basename(root))
+    if notes then
+      local agent = recipient and (text(recipient.host) .. ' · ' .. text(recipient.session))
+        or (drafts and 'No assigned agent' or 'Assignment unavailable')
+      local kit = require('tessera_review.presentation').kit
+      if kit and recipient then
+        agent = kit.fit(agent, math.max(1, api.nvim_win_get_width(reader.win) - 5))
+      end
+      if runtime.capabilities.agent and drafts and #drafts.pending == 0 then
+        row('recipient', recipient and 'Change agent…' or 'Choose agent…', agent, 2, function()
+          require('tessera_review').choose_agent(root, reader:guard(), function(ok)
+            if ok then refresh() end
+          end)
+        end)
+      else
+        lines[#lines + 1] = ' Agent: ' .. agent
+      end
+    end
+    if runtime.capabilities.inbox then
+      row('inbox', 'Inbox', 'Open native discussions', 2, function()
+        require('tessera_review').open_inbox(child())
+      end)
+    end
+    if registration.browser == 'plannotator' then
+      local browser = require('tessera_review.browser_review')
+      local exact = origin.comparison or origin.diff_context or origin.browser_error
+      row('browser', 'Review in browser', exact and 'Original comparison' or 'Choose comparison', 9, function()
+        local plugin = require('tessera_review')
+        if not exact then plugin.choose_comparison(child()); return end
+        local source = require('tessera_review.source')
+        local guard = reader:guard()
+        local frozen = vim.deepcopy(origin)
+        frozen.identity = function()
+          return guard() and reader:origin_valid() and source.live(origin)
+            and (not origin.diff_context or origin.comparison ~= nil or source.diff_matches(origin))
+        end
+        if not frozen.identity() then vim.notify('Comparison expired; reopen Changes'); return end
+        plugin.open(frozen)
+      end)
+      local result = browser.results[root]
+      if result then
+        row('browser-result', 'Browser result', result.status, 1, function() browser.show_result(child()) end)
+      end
+    end
     if turns then
       row('turn', 'Last Turn', turn_data and turn_summary(latest) or 'Capture unavailable', 20, function()
         local source = child()
@@ -144,6 +216,12 @@ function M.open(origin)
       end)
     end
     if notes then
+      local editor = require('tessera_review.review_notes')
+      local form = editor.form
+      if form and form:valid() and form.origin_snapshot and form.origin_snapshot.root == root then
+        row('resume-note', 'Resume note', vim.fn.strtrans(vim.fs.basename(form.context.path))
+          .. ' · L' .. form.context.line_start, 26, function() editor.resume(form, root) end)
+      end
       local count, selected = 0, 0
       for _, draft in ipairs(drafts and drafts.drafts or {}) do
         if object(draft) and draft.status == 'draft' then
@@ -155,9 +233,10 @@ function M.open(origin)
         local source = child()
         require('tessera_review.review_notes').list(source, nil, source.identity)
       end
+      local pending_delivery = drafts and #drafts.pending > 0
       local detail = drafts and ('%d saved · %d selected'):format(count, selected) or 'Drafts unavailable'
-      if drafts and #drafts.pending > 0 then detail = detail .. ' · delivery pending' end
-      row('drafts', 'Drafts', detail, count > 0 and 25 or 4, open_drafts)
+      if pending_delivery then detail = 'Delivery pending · inspect' end
+      row('drafts', 'Drafts', detail, (pending_delivery or count > 0) and 25 or 4, open_drafts)
       local unresolved = 0
       if runtime.capabilities.note_checks then
         local fixed, open, waiting = 0, 0, 0
@@ -182,31 +261,28 @@ function M.open(origin)
           refresh()
         end)
       end
-      local recipient = drafts and object(drafts.recipient)
-      recipient = recipient and (object(recipient.to) or recipient)
-      if recipient and (type(recipient.host) ~= 'string' or type(recipient.session) ~= 'string') then recipient = nil end
       if unresolved > 0 and drafts and #drafts.pending == 0 and runtime.capabilities.note_followup then
         if recipient then
           row('followup', ('Resend %d open…'):format(unresolved), 'Preview before sending', 13, function()
             require('tessera_review.followup').open(child(), function() M.changed(root) end)
           end)
-        elseif selected == 0 then
+        elseif selected == 0 and not rows.recipient then
           row('assign', 'Choose agent…', 'Assign in Drafts to resend', 13, open_drafts)
         end
       end
-      if selected > 0 and #drafts.pending == 0 then
+      if selected > 0 and #drafts.pending == 0 and (recipient or not rows.recipient) then
         row('send', recipient and ('Review & send %d…'):format(selected) or 'Choose agent…',
           'Confirm in Drafts', 12, open_drafts)
       end
-      lines[#lines + 1] = ''
-      lines[#lines + 1] = recipient and ('Agent: ' .. text(recipient.host) .. ' · ' .. text(recipient.session))
-        or (drafts and 'No assigned agent' or 'Agent unavailable')
     end
-    lines[#lines + 1] = 'Project: ' .. text(vim.fs.basename(root))
     if turns and not runtime.capabilities.turn_compare then
-      controls[#controls + 1] = { id = 'history', label = 'Turn history',
-        run = function() require('tessera_review.last_turn').history(child()) end }
+      row('history', 'Turn history', 'Browse saved turns', 6,
+        function() require('tessera_review.last_turn').history(child()) end)
     end
+    group(nil, { 'resume-note', 'recipient', 'changes', 'drafts', 'send', 'checks', 'followup', 'assign' })
+    group('Plannotator', { 'browser', 'browser-result', 'inbox' })
+    group('Iterations', { 'turn', 'history' })
+    group('Git', { 'commit-check' })
     reader:set(lines, controls, false)
     if hub_view and reader:valid() then
       api.nvim_win_call(reader.win, function() vim.fn.winrestview(hub_view) end)
@@ -266,6 +342,12 @@ function M.open(origin)
     source = origin, origin = origin, lines = { 'Reading review status…' }, actions = actions(),
     on_close = function() if return_event then api.nvim_del_autocmd(return_event) end end })
   if not reader then return end
+  reader.repaint_result = function()
+    if cached and not checking and not reader.menu_pending and not reader.pressed
+      and not reader.transferring then
+      if reader.summary_dirty then refresh() else paint(cached) end
+    end
+  end
   return_event = api.nvim_create_autocmd('TabEnter', { callback = function()
     if reader:valid() and api.nvim_get_current_tabpage() == reader.tab then
       vim.schedule(function()

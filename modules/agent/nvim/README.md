@@ -11,6 +11,7 @@ require('tessera_agent').setup({
   pln = vim.fn.exepath('pln'),
   runtime = vim.fn.exepath('tessera-review'),
   messages = false, -- explicitly enable to allow confirmed Inbox messages
+  -- plan_browser = { command = vim.fn.exepath('plannotator') },
   -- Optional adapters when the corresponding modules have been configured:
   -- issue = require('tessera_jira').current_issue,
   -- choose_agent = require('tessera_review').choose_agent,
@@ -46,6 +47,42 @@ Cancel leaves the draft intact. A resize resets paged confirmation.
 
 For opt-in capture and receipt semantics see the Review runtime protocol.
 No hooks or services are installed by this module.
+
+After observing a running or stopping turn, the editor rechecks local turn
+metadata every ten seconds until the turn ends, the assignment changes,
+the read fails or the plugin is unloaded. A notification describes the
+observed terminal state. Refresh the panel to read the latest reply.
+The modular launcher accepts the `activity` callback in `local.lua`.
+It also supplies an optional `on_event(root, label, state, key)` callback
+for notifications. Observed work starts and stops use `working` and `idle`;
+`blocked` and `clear` track matching reply requests. Turn and plan results
+use `done` or `error`. No message body is included.
+
+### Plan review
+
+**Task workspace** shows the observed agent state and saved plan status
+on the Agent row. **Review plan** opens the saved proposal. A matching
+waiting status can suggest **Reply to agent**. A fresh read must still
+show the waiting assignment with messages enabled before opening the
+composer. A retained reader or preview keeps its place. Confirm before sending.
+The Agent dashboard highlights **Choose agent** when unassigned, the message
+row when a reply is needed, or **Review** after completion, when available.
+The status and session stay visible above the actions.
+
+Save a non-empty regular `PLAN.md` (up to 256 KiB) at the worktree root.
+**Plan** reads the saved file, not an unsaved editor buffer. With the
+`browser` selection, **Review plan** opens a temporary snapshot using
+`plannotator annotate --gate --json`. Browser routing respects existing
+preferences. Use **Refresh** after returning if the panel was inactive.
+Decisions stay in memory for that content and assignment. They do not
+control native `submit_plan` or start a provider.
+
+With an assigned recipient and messages enabled, **Preview message** prepares
+an implementation request on approval or a plan-only revision request for
+annotations. The one-line preview includes the file digest and any feedback.
+**Send** rechecks the saved plan. Finish an existing message first, or
+use **Discard preview** for an unsent plan decision. Disable `browser` to
+keep only the reader. Removing Agent leaves the project's plan file intact.
 
 ## Offline verification
 

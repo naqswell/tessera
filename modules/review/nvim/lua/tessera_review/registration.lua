@@ -130,7 +130,7 @@ function M.refresh(context)
         or id == 'viewed' and (label == 'Mark viewed' and '□ Seen' or '✓ Seen') or nil }
   end
   if M.notes or M.turn then
-    add('hub', M.browser == 'plannotator' and 'Review hub' or 'Review', M.notes and 'notes' or 'turn', function(frozen)
+    add('hub', 'Review', M.notes and 'notes' or 'turn', function(frozen)
       return_or_open('review-hub', frozen, function(saved) require('tessera_review.hub').open(saved) end)
     end, { 'activity', 'general', 'context' }, nil, 'review-hub')
   end
@@ -146,8 +146,9 @@ function M.refresh(context)
   add('inbox', 'Inbox', 'inbox', function(frozen) require('tessera_review').open_inbox(frozen) end,
     { 'general' }, nil, nil, false)
   if M.browser == 'plannotator' then
-    add('browser', 'Review', 'browser', function(frozen) require('tessera_review').open(frozen) end,
-      { 'activity', 'general', 'context' }, snapshot and snapshot.browser_error)
+    local surfaces = (M.notes or M.turn) and { 'general', 'context' } or { 'activity', 'general', 'context' }
+    add('browser', 'Plannotator', 'browser', function(frozen) require('tessera_review').open(frozen) end,
+      surfaces, snapshot and snapshot.browser_error)
   end
   if M.notes then
     if caps.note_checks then
@@ -155,7 +156,7 @@ function M.refresh(context)
         return_or_open('review-checks', frozen, function(saved)
           require('tessera_review.checks').open(saved, saved)
         end)
-      end, { 'general', 'context' }, nil, 'review-checks')
+      end, host and host.task_actions == 1 and { 'general', 'context', 'task' } or { 'general', 'context' }, nil, 'review-checks')
     end
     if host and host.inline_actions == 1 then
       local ids = snapshot and require('tessera_review.note_marks').at(context.buf, context.cursor[1], snapshot.root) or {}
@@ -167,7 +168,8 @@ function M.refresh(context)
       return_or_open('review-notes', frozen, function(saved)
         require('tessera_review.review_notes').list(saved, nil, saved.identity)
       end)
-    end, { 'activity', 'general', 'context' }, nil, 'review-notes')
+    end, host and host.task_actions == 1 and { 'activity', 'general', 'context', 'task' }
+      or { 'activity', 'general', 'context' }, nil, 'review-notes')
     add('note', 'Add note', 'notes', function(frozen)
       require('tessera_review.review_notes').compose(frozen.range, frozen)
     end, { 'general', 'context' }, snapshot and snapshot.anchor_error)
@@ -239,7 +241,7 @@ function M.register()
     end
     handle:file_badges(load_badges)
     if handle.project_status then
-      handle:project_status('hub', function(root, read, publish)
+      handle:project_status('hub', function(root, read, publish, surface)
         if not read then
           local count = require('tessera_review.note_marks').count(root)
           if count > 0 then publish('◆' .. count) end
@@ -258,7 +260,34 @@ function M.register()
           if drafts > 0 then
             labels[#labels+1], marks[#marks+1] = drafts .. (drafts == 1 and ' draft' or ' drafts'), '◆' .. drafts
           end
-          if #labels > 0 then publish(table.concat(labels, ' · '), table.concat(marks, ' ')) end
+          local function summary(remaining)
+            if remaining and remaining > open then
+              labels[#labels+1] = (remaining - open) .. ' to check'
+            end
+            if #labels > 0 then
+              local checks = open > 0 or (remaining and remaining > 0)
+              publish(table.concat(labels, ' · '), table.concat(marks, ' '), nil,
+                checks and 'Check fixes' or 'Inspect drafts', checks and 'checks' or 'notes')
+            elseif surface == 'task' then
+              publish('No open remarks or drafts', '0')
+            end
+          end
+          if surface == 'task' and runtime.capabilities.note_checks then
+            runtime.call('note_checks', { 'note', 'checks' }, root, nil, function(rc, result)
+              if rc ~= 0 or not result or result.version ~= 1 or result.worktree ~= root
+                or type(result.items) ~= 'table' or not vim.islist(result.items) then
+                summary(nil)
+                return
+              end
+              local remaining = 0
+              for _, item in ipairs(result.items) do
+                if type(item) == 'table' and item.decision ~= 'fixed' then remaining = remaining + 1 end
+              end
+              summary(remaining)
+            end)
+          else
+            summary(nil)
+          end
         end)
       end)
     end

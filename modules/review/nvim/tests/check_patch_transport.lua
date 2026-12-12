@@ -105,6 +105,8 @@ local ok, err = xpcall(function()
   local head, index = bytes(root .. '/.git/HEAD'), bytes(root .. '/.git/index')
   invoke(captured)
   wait(function() return browser.result ~= nil end)
+  assert(browser.results[root].status == 'Local only · no agent notified',
+    'unassigned native completion must not imply delivery')
   assert(#submitted == 1 and agent_calls == 1 and bytes(sandbox .. '/stdin') == patch)
   assert(vim.deep_equal(submitted[1].argv, { wrapper, 'review', '--patch-file', '-', '--title', 'Frozen comparison' }))
   assert(submitted[1].options.cwd == root and submitted[1].options.stdin == patch)

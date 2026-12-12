@@ -39,8 +39,10 @@ require('tessera_review').setup({
 
 Open a Git worktree with a saved, unstaged edit to a tracked file.
 Tap **Changes**, open the file, tap an added line, then **[+]**.
-Enter a comment and tap **Save draft**. Open **Review → Drafts** to
-verify the path, line and text. This exercise needs no assigned agent.
+Enter a comment, tap **Code** to check the original excerpt, then **Back**
+and **Save draft**. Open **Review → Drafts** and tap the path or first line
+of the comment to edit, include, exclude or remove it. Removal asks for
+confirmation. This exercise needs no assigned agent.
 If the file list is empty, check `git diff --stat` and whether the edit
 is already staged. If Review is absent, check the plugin setup and
 dependencies before troubleshooting the browser provider.
@@ -51,6 +53,13 @@ On a mobile host with `inline_actions = 1`, tap a saved code line and then
 `[+]` or **Comment** (**Note** on narrow screens). The first explicit gesture
 can resolve the worktree and negotiate notes support. For host-rendered diffs,
 pass the host's comparison adapter as `source` in the composition setup.
+With unsaved edits, **Back**, **×** and normal-mode `q` offer **Keep writing**,
+**Save draft** or **Discard edits**. Discarding edits leaves a previously
+saved draft intact. **Review → Resume note** returns to an open composer
+in this worktree. Finish the open note before starting one in another task.
+Unsaved text lives only in the open editor; save before quitting or reloading.
+If you type during a save, save again to update the same draft.
+
 **Save draft** keeps the note local. **Send…** opens a one-note review;
 assign a recipient if needed and confirm the exact recipient before delivery.
 Tap `◆ 1` after a line to read its draft, edit it, reply or confirm deletion.
@@ -60,13 +69,43 @@ Multiple drafts on a line open a chooser first. The header count (for example
 to load previously saved notes or refresh changes from another session.
 Unsaved buffers and unsupported diff headers do not expose `[+]`.
 
-**Review** (or **Review hub** when the browser action is present) opens a
-worktree overview. The project start places it beside Changes. Tap a row
-or its detail to open Last Turn, Changes, Drafts or Check fixes. Last Turn
+With Plannotator enabled, **Review in browser** opens the original comparison
+or asks for a scope from an ordinary file. **Browser result** shows the last
+completed output for this worktree in this editor session. Use **Back** to
+return. The direct **Plannotator** action stays in the comparison menu.
+Browser and editor drafts are separate.
+
+**Review** opens the worktree overview beside Changes on the project screen.
+Tap either line of a row. **Choose agent** or **Change agent** opens the
+recipient picker; changing the assignment does not send a message.
+**Inspect only · clear agent** removes the current assignment for this worktree.
+While delivery is pending, inspect **Drafts** first.
+
+Changes, Drafts and Check fixes precede the Plannotator actions.
+**Browser result** appears after a review completes in this editor session.
+With the modular launcher, **Notifications** records the completion status.
+Tap it to open Review, then select **Browser result** for the latest output.
+The optional `on_event(root, status, state)` callback receives a status
+label and `done` or `error`, not the feedback text or a delivery receipt.
+Use **Refresh** if a menu was open when the result arrived. **Inbox** opens
+native discussions when supported. **Iterations** groups Last Turn and
+Turn history, and **Git** contains Commit check when the host provides it. Last Turn
 describes changes observed during an iteration, not proven authorship.
 Review & send opens Drafts for selection and explicit recipient confirmation.
 Pending deliveries are separate from confirmed comments. Refresh reads
 current status; returning from a child reuses its local results.
+
+In the standalone reader header, `←` returns to content from the far left;
+`≡` opens actions and `×` closes the reader.
+
+In **Task workspace**, Review reports local drafts, remarks explicitly
+marked still open and, when checks are available, comments needing
+verification. Suggested actions open **Check fixes** or **Drafts** directly.
+Open Review for the full worktree summary and pending deliveries.
+
+With multiple sent comments, **Check fixes → Remaining** lists unchecked,
+open and changed items. Select one to compare Before and Now, then use
+**Code** for the saved file. **All comments** also includes fixed items.
 
 **Review → Turn history** shows retained turns, newest first. **Last 2**
 compares the last two completed end snapshots. **Pick pair** selects any

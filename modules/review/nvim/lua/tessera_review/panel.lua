@@ -175,7 +175,7 @@ function M.open(spec)
         if item and (item == content or item == close or item == source) then
           self:accept({ type = 'dismiss' })
           if not valid() then return end
-          if item == close then self:close()
+          if item == close then self:request_close()
           elseif item == source then self:back_to_source()
           else api.nvim_set_current_win(self.win) end
         elseif item and item.enabled ~= false and item.busy ~= true then
@@ -183,6 +183,12 @@ function M.open(spec)
         else self:accept({ type = 'dismiss' }) end
         vim.schedule(function() if self:valid() then self:reconcile() end end)
       end)
+  end
+  -- User gestures may require confirmation. Cleanup must always be unconditional.
+  function reader:request_close()
+    if not self:valid() or self.transferring then return end
+    if spec.request_close then return spec.request_close(self) end
+    self:close()
   end
   function reader:close()
     if self.closed then return end
@@ -282,7 +288,7 @@ function M.open(spec)
     if not reader:create_standalone() then reader.store:dispose(); return end
     reader:accept({ type = 'attachment', attachment = 'standalone', outcome = 'none' })
     vim.keymap.set('n', 'g?', function() reader:menu() end, { buffer = reader.buf })
-    vim.keymap.set('n', 'q', function() reader:close() end, { buffer = reader.buf })
+    vim.keymap.set('n', 'q', function() reader:request_close() end, { buffer = reader.buf })
     reader.autocmd = api.nvim_create_autocmd({ 'WinClosed', 'VimResized', 'WinResized', 'TabLeave' }, {
       callback = function(event)
         if event.event == 'VimResized' then reader:set(nil)

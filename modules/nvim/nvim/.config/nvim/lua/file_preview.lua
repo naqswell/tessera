@@ -14,6 +14,18 @@ function M.open(path, pinned)
   local old = M.buf
   local buf = vim.fn.bufadd(path)
   local already_open = vim.bo[buf].buflisted and buf ~= old
+  -- A preview in another checkout may be its only entry in Switch task.
+  if old and old ~= buf and api.nvim_buf_is_valid(old) then
+    local function worktree(id)
+      local root = vim.fs.root(api.nvim_buf_get_name(id), '.git')
+      return root and vim.uv.fs_realpath(root)
+    end
+    local previous = worktree(old)
+    if previous and previous ~= worktree(buf) then
+      M.pin(old)
+      old = nil
+    end
+  end
   if old and api.nvim_buf_is_valid(old) and vim.bo[old].modified then M.pin(old) end
   api.nvim_cmd({ cmd = 'edit', args = { path } }, {})
   if old and old ~= buf and api.nvim_buf_is_valid(old) and not vim.bo[old].modified then

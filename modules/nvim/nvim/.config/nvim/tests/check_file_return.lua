@@ -80,7 +80,7 @@ local ok,err=pcall(function()
   local buf=open_from_files()
   local back=lua([[local s=AgentLayout.state();for _,c in ipairs(s.tab_controls) do
     if c.buf==s.buf and c.back then
-      assert(not c.close and c.back==s.file_returns[s.buf])
+      assert(c.first==1 and not c.close and c.back==s.file_returns[s.buf])
       return {s.tabs,2,c.first}
     end end;error('No Back button')]])
   click(unpack(back));returned()

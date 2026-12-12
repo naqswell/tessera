@@ -183,7 +183,7 @@ local ok, err = pcall(function()
       if t.id=='action:back' then back=t end
       if t.id=='nav:files' then files=true end
     end
-    return back and back.label=='←' and not files]])
+    return back and back.label=='←' and back.first==1 and not files]])
   click_id('nav:more')
   wait('return AgentLayout.popup~=nil')
   lua([[local back,files,close=false,false,false

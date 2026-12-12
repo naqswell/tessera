@@ -140,7 +140,7 @@ end
 local function tab_button(buf, close, row)
   local target=lua([[local buf,close=...; local s=AgentLayout.state()
     for _,c in ipairs(s.tab_controls) do
-      if c.buf==buf and (c.close==true)==close then return {s.tabs,c.first} end
+      if c.buf==buf and not c.back and (c.close==true)==close then return {s.tabs,c.first} end
     end
     error('Tab is not visible')]],buf,close)
   click(target[1],row or 2,target[2])
@@ -274,7 +274,8 @@ local ok, err = pcall(function()
   wait("return vim.bo[vim.api.nvim_win_get_buf(AgentLayout.state().win)].filetype == 'neo-tree'")
   wait("local s=require('neo-tree.sources.manager').get_state_for_window(AgentLayout.state().win); return s and s.tree and s.tree:get_node(...) ~= nil", root .. '/beta.txt')
   assert(lua([[local s=AgentLayout.state();local c=s.controls;local nav=s.nav_controls
-    return s.tab_controls[1].label=='≡' and s.tab_controls[2].key=='files' and #nav==1 and nav[1].key=='parent'
+    return s.tab_controls[1].editor=='files' and s.tab_controls[1].first==1
+      and s.tab_controls[2].label=='≡' and s.tab_controls[3].key=='files' and #nav==1 and nav[1].key=='parent'
       and not vim.tbl_contains(vim.tbl_map(function(v)return v.key end,c),'files')
       and not vim.tbl_contains(vim.tbl_map(function(v)return v.key end,c),'parent')]]), 'navigation is mixed into file actions')
   navigation()

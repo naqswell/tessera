@@ -177,6 +177,13 @@ end
 
 -- Compare presentation identity without a subprocess. Buffer/worktree/comparison
 -- switches invalidate a delayed picker even if they occur in the same tab.
+function M.diff_matches(origin)
+  local current = diff_snapshot(origin, true)
+  return current ~= nil and not current.browser_error
+    and (vim.uv.fs_realpath(current.root) or current.root) == origin.root
+    and vim.deep_equal(current.revisions, origin.revisions)
+end
+
 function M.identity()
   local buf = api.nvim_get_current_buf()
   local diff, error = diff_snapshot({ buf = buf })

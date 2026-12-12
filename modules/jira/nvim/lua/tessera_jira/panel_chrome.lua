@@ -281,7 +281,7 @@ local function standalone(spec)
     local corner = math.min(math.floor(width / 4), math.max(4, math.min(6, math.floor((width - 6) / 4))))
     local nav = { { id = "more", label = "≡", enabled = true, width = corner } }
     if back then
-      nav[2] = { id = "back", label = "←", enabled = back.enabled, width = corner }
+      table.insert(nav, 1, { id = "back", label = "←", enabled = back.enabled, width = corner })
     elseif width >= 26 then
       nav[2] = { id = "workspace", label = "Files", enabled = origin_valid(spec), width = 7 }
     end

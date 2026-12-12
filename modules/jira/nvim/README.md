@@ -108,7 +108,7 @@ comments show author/date headings.
 
 Actions occupy a **fixed normal split above the original content window**, never
 the scrolling issue text or exact preview. Standalone navigation is `≡ Files Jira ×`
-at the first page. `←` replaces Files for a nested view or a saved previous page.
+at the first page. Nested views and saved previous pages use `← ≡ Jira ×`.
 Below 26 cells Files is in `≡`. The title fills the middle. The second band has
 at most two feature actions and Actions overflow. Every module
 action remains reachable through overflow. Files returns to the explicitly

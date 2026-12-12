@@ -37,17 +37,22 @@ set at that prefix. Add `--dry-run` to inspect dependencies.
 ./install.sh --modules jira                # access and handoff CLI only
 ./install.sh --modules review              # pln and native runtime
 ./install.sh --modules nvim,review,browser # existing Plannotator on PATH
+./install.sh --modules rex,browser         # editor, Review and Rex browser routing
 ./install.sh --modules nvim,rex            # export Rex shortcuts for opt-in loading
 ```
 
 | Component | Usage |
 | --- | --- |
 | [Neovim](modules/nvim) | `NVIM_UI=mobile tessera` in a Git worktree. Open **Changes** and select a file. |
-| [Review](modules/review/nvim) | Select an edited line → **[+] → Save draft**. Inspect **Review → Drafts** before sending. |
+| [Review](modules/review/nvim) | Select an edited line → **[+] → Code** to see the original excerpt. **Save draft** keeps the comment local. Tap a draft in **Review → Drafts** to edit or change its inclusion before confirming delivery. |
 | [Agent](modules/agent) | Includes the editor and Review runtime. The Review UI is optional. Open **Agent** to inspect the explicit assignment. |
 | [Jira](modules/jira) | Run `tessera-jira-access --help`. With the editor, configure [profiles and projects](modules/jira/nvim); unconfigured projects are disabled. |
-| [Browser](modules/review/docs/manual-review.md) | Includes Review. With native Plannotator installed, run `pln uncommitted` from your project. |
-| [Rex](modules/nvim/rex) | Includes the editor. Add the printed `dofile` to Rex's init.lua to enable shortcuts. Remove it before deselecting Rex. |
+| [Browser](modules/review/docs/manual-review.md) | Includes Review. Use **Review → Review in browser** and **Browser result**, or run `pln uncommitted` from your project. |
+| [Rex](modules/nvim/README.md#rex-task-tabs) | Includes the editor. **Task → Prepare tabs** adds Agent and Logs beside the existing editor. The printed `dofile` is optional for shortcuts. Remove it before deselecting Rex. |
+
+With both `rex` and `browser`, the installed `pln` selects `rex-open` inside
+Rex only when `BROWSER` and `PLANNOTATOR_BROWSER` are empty. Existing browser
+preferences win. No shell changes are needed. See the [integration audit](modules/review/docs/plannotator-audit.md).
 
 The editor includes [UI Core](shared/ui-core/.github/README.md) and
 [Presentation](shared/nvim-presentation/.github/README.md). To use a plugin
@@ -56,17 +61,74 @@ Optional `$XDG_CONFIG_HOME/tessera/local.lua` (default `~/.config/tessera/local.
 returns a table, e.g. `return { messages = false, jira = { profiles = {}, projects = {} } }`.
 No provider, credentials, hooks or session are set up automatically.
 
+## From plan to publication
+
+Open **Project → Task** (or **Task workspace** on narrow screens), or `:TaskWorkspace` from a
+project file. The screen combines local Git state with the active Jira issue,
+agent and plan status, and Review counts when those modules are enabled.
+The highlighted action shows its reason under **Next**. Tap it to inspect
+the next step. **Refresh** rereads local
+state. See the [workspace guide](modules/nvim/README.md#task-workspace).
+
+On mobile, use the bottom bar for **Files**, **Task**, **Agent**,
+**Changes** (or **Diff**) and **Review** when available. Inside a Rex
+installation the bottom **Agent** button switches to the worktree's
+terminal. For the Agent panel use **Task → Agent**. **Switch task** or
+`:Tasks` resumes a file in another open worktree. **Browse worktrees**
+lists other local checkouts of the same repository. Mobile **Files**
+remembers the last folder, selection and scroll position per worktree
+within each editor tab.
+With the mobile task bar visible, tap **Switch** to change tasks or the
+unread count in the status line to open the current worktree's notifications.
+
+In the mobile file editor, **← Back** appears at the far left when available.
+**Save** and **More** share the file-tab row, with **×** at the far right to close the active file.
+Drag to select text and the bottom bar switches to selection actions.
+When the bottom bar is hidden, these actions temporarily replace the file
+tabs at 29 columns or wider.
+For long ranges, use **More → Select lines** and tap the two endpoints.
+
+Open **Notifications** from Task or use `:TaskNotifications`. The modular
+editor collects local events for the current session. Selecting `rex`
+also enables [Rex activity status](modules/nvim/README.md#notifications-and-rex)
+inside Rex. Set `rex_status = false` in `local.lua` to disable the indicator.
+
+From an editor running in Rex, select **Task → Prepare tabs**. Open
+**Agent terminal** or **Logs** to resume that worktree's tab. Use the Rex
+tab picker or `tessera editor` from a linked shell to return. These are
+workspace terminals; assigning an Inbox recipient remains a separate step.
+
+For the combined workflow use `./install.sh --modules nvim,agent,review,jira,browser,rex`.
+Ask the assigned agent to save a proposal in `PLAN.md` at the worktree root.
+Open **Agent → Plan → Review plan**. Approval and annotations are local
+until you choose **Preview message → Send** (requires `messages = true`).
+This file workflow is separate from a harness's native `submit_plan`.
+See [Agent](modules/agent/nvim) for status and assignment requirements.
+
+Open **Review → Turn history** to compare completed iterations, then
+**Check fixes → Remaining → Code** to inspect outstanding feedback.
+On mobile, **Project → Publish → Branch status** shows the locally tracked
+branch and ahead/behind counts without fetching. Use **Prepare commit** for
+a local commit. **Git → Publish** offers separate
+push and pull request previews and GitHub Actions status for HEAD.
+See [GitHub publication](modules/nvim/README.md#github-publication).
+
 ## Update and removal
 
 ```sh
 git pull --ff-only
 ./install.sh --update
+tessera doctor
+tessera modules
+# Replace build-XXXXXXXX with a listed build name:
+tessera rollback build-XXXXXXXX
 ```
 
 Reuse `--prefix /absolute/path` for custom installations. `--update` rebuilds
 the saved selection. Each successful build switches `current` to a new
-`build-*` directory. Older builds remain available for rollback: put the
-previous build's `bin` first on PATH. After closing old processes, remove
+`build-*` directory. For CLI-only or older builds use `./install.sh --doctor`,
+`--list-builds` or `--rollback build-XXXXXXXX` instead. Rollback switches
+the entire selection for new processes. After closing old processes, remove
 unused builds. To uninstall, remove the PATH and Rex entries and delete
 only the dedicated installation prefix. User data, local.lua and external
 tools are separate.

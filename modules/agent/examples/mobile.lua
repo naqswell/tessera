@@ -5,6 +5,7 @@ for _, path in ipairs({ 'shared/ui-core', 'shared/nvim-presentation',
 end
 vim.g.tessera_host_options = { presentation = { enabled = true } }
 vim.g.tessera_project_status = true
+vim.g.tessera_task_navigation = true
 vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
   local jira = root .. '/modules/jira'
   local review = root .. '/modules/review'

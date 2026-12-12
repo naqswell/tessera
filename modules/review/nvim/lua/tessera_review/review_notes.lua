@@ -31,25 +31,66 @@ function M.close()
   if reader then reader:close() end
 end
 
-local function form(context, origin, draft, reply)
+local function body(reader)
+  return table.concat(api.nvim_buf_get_lines(reader.buf, 0, -1, false), '\n')
+end
+
+function M.resume(reader, root)
+  if not reader or M.form ~= reader or not reader:valid() or not reader.origin_snapshot
+    or reader.origin_snapshot.root ~= root then return end
+  api.nvim_set_current_win(reader.win)
+  if reader:valid() and api.nvim_get_current_win() == reader.win then vim.cmd.startinsert() end
+end
+
+local function leave(reader)
+  if M.form ~= reader then return end
+  if reader.saving then notify('Saving draft…'); return end
+  if body(reader) == reader.initial then M.close(); return end
+  local valid, tick = reader:guard(), api.nvim_buf_get_changedtick(reader.buf)
+  require('tessera_review.host').select({ 'Keep writing', 'Save draft', 'Discard edits' },
+    { prompt = 'Unsaved note · ' .. vim.fn.strtrans(vim.fs.basename(reader.context.path)) },
+    runtime.guard(function(choice)
+      if M.form ~= reader or not valid() or reader.saving
+        or api.nvim_buf_get_changedtick(reader.buf) ~= tick then return end
+      if choice == 'Save draft' then M.save(false)
+      elseif choice == 'Discard edits' then M.close()
+      elseif api.nvim_get_current_win() == reader.win then vim.cmd.startinsert() end
+    end))
+end
+
+local function form(context, origin, draft, reply, parent)
   if not require('tessera_review.ui_core').require_ready() then return end
   local function admitted() return draft ~= nil or require('tessera_review.source').live(origin) end
   if not admitted() then return end
+  local previous = M.form
+  if previous and previous:valid() and not previous.origin_snapshot then return end
+  if previous and previous:valid() and (previous.saving or body(previous) ~= previous.initial) then
+    if previous.origin_snapshot.root == origin.root then
+      M.resume(previous, origin.root)
+      notify('Finish the open note first')
+    else notify('Finish the open note in the other task first') end
+    return
+  end
   M.close()
   if not admitted() then return end
   local frozen = vim.deepcopy(context)
   local reader
   reader = require('tessera_review.panel').open({
     id = 'review-note', label = reply and 'Reply' or draft and 'Edit draft' or 'New note',
-    origin = origin, source = origin, editable = true,
+    origin = parent and { win = parent.win, tab = parent.tab, buf = parent.buf } or origin,
+    source = origin, editable = true, request_close = leave,
     lines = vim.split(draft and draft.text or '', '\n', { plain = true }),
-    on_close = function() if M.form == reader then M.form = nil; M.generation = M.generation + 1 end end,
+    on_close = function()
+      if M.form == reader then M.form = nil; M.generation = M.generation + 1 end
+      require('tessera_review.hub').changed(origin.root)
+    end,
   })
   M.form = reader
   if not reader or not reader:valid() then return end
   if not admitted() then M.close(); return end
   reader.context, reader.origin_snapshot, reader.draft = frozen, vim.deepcopy(origin), draft and vim.deepcopy(draft)
-  reader.reply = reply
+  reader.reply, reader.initial, reader.parent = reply, body(reader), parent
+  require('tessera_review.hub').changed(origin.root)
   local range = tostring(frozen.line_start)
   if frozen.line_end ~= frozen.line_start then range = range .. '-' .. frozen.line_end end
   local location = (draft and draft.changed and 'Code changed · ' or '') .. 'L' .. range
@@ -57,14 +98,26 @@ local function form(context, origin, draft, reply)
   location = vim.fn.strcharpart(vim.fn.strtrans(location), 0, 128)
   while #location > 128 do location = vim.fn.strcharpart(location, 0, vim.fn.strchars(location) - 1) end
   reader:set(nil, {
-    { id = 'save', label = draft and 'Save' or 'Save draft', run = function() M.save(false) end },
+    { id = 'back', label = 'Back', primary = true, run = function() reader:request_close() end },
+    { id = 'save', label = draft and 'Save' or 'Save draft', primary = true, priority = 30,
+      run = function() M.save(false) end },
+    { id = 'anchor', label = 'Code', primary = true, priority = 20, run = function()
+      local excerpt
+      excerpt = require('tessera_review.panel').open({ id = 'review-anchor', label = 'Original excerpt',
+        origin = { win = reader.win, tab = reader.tab, buf = reader.buf }, source = origin,
+        lines = vim.split(frozen.excerpt, '\n', { plain = true }),
+        actions = { { id = 'back', label = 'Back', primary = true, run = function() excerpt:close() end } },
+        on_close = function()
+          vim.schedule(function()
+            if M.form == reader and reader:valid() and api.nvim_get_current_win() == reader.win then
+              vim.cmd.startinsert()
+            end
+          end)
+        end })
+    end },
     { id = 'send', label = 'Send…', enabled = not draft
       and runtime.capabilities.note_send_expected_recipient == true, run = function() M.save(true) end },
-    { id = 'anchor', label = 'Original excerpt', run = function()
-      require('tessera_review.panel').open({ id = 'review-anchor', label = 'Original excerpt',
-        origin = origin, source = origin, lines = vim.split(frozen.excerpt, '\n', { plain = true }) })
-    end },
-  }, { kind = draft and draft.changed and 'warning' or 'info', label = location, action_id = 'save' })
+  }, { kind = draft and draft.changed and 'warning' or 'info', label = location, action_id = 'anchor' })
   if not require('tessera_review.presentation').kit then
     vim.wo[reader.win].winbar = ' ' .. location:gsub('%%', '%%%%')
   end
@@ -99,15 +152,16 @@ function M.compose(range, frozen)
   end)
 end
 
-function M.edit_draft(draft, origin)
+function M.edit_draft(draft, origin, parent)
   if draft.status ~= 'draft' then notify('pending drafts must be retried or explicitly discarded first'); return end
-  form(draft, origin, draft)
+  form(draft, origin, draft, nil, parent)
 end
 
 function M.save(send_after)
   local reader = M.form
   if not reader or not reader:valid() or reader.saving then return end
-  local text = table.concat(api.nvim_buf_get_lines(reader.buf, 0, -1, false), '\n')
+  local submitted = body(reader)
+  local text = submitted
   if text:match('^%s*$') then notify('write a note first'); return end
   if reader.reply then text = '> ' .. reader.reply:gsub('\n', '\n> ') .. '\n\n' .. text end
   local context = vim.deepcopy(reader.context)
@@ -120,25 +174,40 @@ function M.save(send_after)
     if code == 0 then require('tessera_review.hub').changed(origin.root) end
     if generation ~= M.generation or M.form ~= reader then return end
     reader.saving = false
+    local saved = code == 0 and type(data) == 'table' and type(data.draft) == 'table' and data.draft.id
+    local expected = reader.saved_id or (reader.draft and reader.draft.id)
+    if type(saved) == 'string' and saved ~= '' and (not expected or saved == expected) then
+      -- Never add the same note twice after a resize or further typing.
+      reader.initial, reader.saved_id = submitted, saved
+    elseif code == 0 then
+      if valid() then notify('Save unconfirmed · check Drafts before retrying') end
+      return
+    end
     if not valid() then return end
     if code ~= 0 then notify('not saved; text kept: ' .. stderr); return end
     if data and data.draft then require('tessera_review.note_marks').saved(origin.root, data.draft, context) end
+    if body(reader) ~= submitted then
+      notify('Earlier text saved · save again for new edits')
+      return
+    end
     M.close()
+    if reader.parent and reader.parent == M.sheet and reader.parent:valid()
+      and api.nvim_get_current_win() == reader.parent.win then reader.parent.reload() end
     if send_after and not reader.draft and data and data.draft then
       M.list(origin, { data.draft.id })
     else notify(reader.draft and 'draft updated · not sent' or 'draft saved · not sent') end
   end
   local function write()
     if not valid() then reader.saving = false; return end
-    if reader.draft then
+    if reader.draft or reader.saved_id then
       runtime.call('notes', { 'note', 'update' }, origin.root,
-        vim.json.encode({ id = reader.draft.id, text = text }), finish)
+        vim.json.encode({ id = reader.saved_id or reader.draft.id, text = text }), finish)
     else
       context.root, context.text = nil, text
       runtime.call('notes', { 'note', 'add' }, origin.root, vim.json.encode(context), finish)
     end
   end
-  if not reader.draft and context.revision.kind == 'last-turn' then
+  if not reader.draft and not reader.saved_id and context.revision.kind == 'last-turn' then
     runtime.call('turn', { 'turn', 'reference', context.revision.iteration }, origin.root, nil, function(code, _, _, stderr)
       if generation ~= M.generation or M.form ~= reader then return end
       if not valid() then reader.saving = false; return end
@@ -180,11 +249,12 @@ function M.list(origin, only_ids, guard, inspect, accepted)
     if M.sheet then M.sheet:close() end
     local to = vim.deepcopy(recipient(data))
     local lines, ids = { to and ('Recipient: ' .. to.host .. ' · ' .. to.session) or 'No assigned agent', '' }, {}
-    local only = {}
+    local only, rows = {}, {}
     for _, id in ipairs(only_ids or {}) do only[id] = true end
     for _, draft in ipairs(data.drafts or {}) do
       local included = draft.status == 'draft' and draft.selected == true and (not only_ids or only[draft.id])
       if included then ids[#ids + 1] = draft.id end
+      if draft.status == 'draft' then rows[#rows + 1] = { first = #lines + 1, draft = draft } end
       lines[#lines + 1] = ('%s %s:%d-%d · %s side · %s'):format(included and '[x]' or '[ ]',
         draft.path, draft.line_start, draft.line_end, draft.side,
         draft.unavailable == true and 'Source unavailable' or draft.changed == true and 'Code changed' or draft.revision.label)
@@ -196,12 +266,15 @@ function M.list(origin, only_ids, guard, inspect, accepted)
     elseif #data.pending == 0 then
       lines[#lines + 1] = 'No drafts left.'
     end
+    local before_banner = #lines
+    local banner = 0
     if accepted and #data.pending == 0 then
       table.insert(lines, 1, 'Accepted by Inbox · ' .. accepted.count)
       if not to or to.host ~= accepted.host or to.session ~= accepted.session then
         table.insert(lines, 2, 'Sent to: ' .. accepted.host .. ' · ' .. accepted.session)
         table.insert(lines, 3, '')
       end
+      banner = #lines - before_banner
       if runtime.capabilities.note_checks then
         lines[#lines + 1] = 'After edits, tap Check fixes.'
       end
@@ -238,6 +311,26 @@ function M.list(origin, only_ids, guard, inspect, accepted)
         end
       end)
     end
+    local function draft_menu(draft)
+      if sheet.busy then return end
+      if draft.status ~= 'draft' then notify('draft belongs to a pending batch'); return end
+      local valid = sheet:guard()
+      local select = require('tessera_review.host').select
+      select({ 'Edit text', draft.selected and 'Exclude' or 'Include', 'Remove', 'Cancel' },
+        { prompt = ('%s · L%d · %s'):format(vim.fn.strtrans(draft.path), draft.line_start, draft.side),
+          body = draft.text }, runtime.guard(function(action)
+          if not valid() or sheet.busy then return end
+          if action == 'Edit text' then M.edit_draft(draft, origin, sheet)
+          elseif action == 'Exclude' or action == 'Include' then
+            mutation({ 'note', 'update' }, vim.json.encode({ id = draft.id, selected = action == 'Include' }))
+          elseif action == 'Remove' then
+            select({ 'Keep', 'Remove' }, { prompt = 'Remove local draft?', body = draft.text, confirm = 'Remove' },
+              runtime.guard(function(choice)
+                if choice == 'Remove' and valid() then mutation({ 'note', 'delete', draft.id }) end
+              end))
+          end
+        end))
+    end
     local actions = {
       { id = 'refresh', label = 'Refresh', run = reload },
       { id = 'assign', label = to and 'Reassign agent' or 'Assign agent', priority = not to and #ids > 0 and 20 or 0, run = function()
@@ -253,20 +346,16 @@ function M.list(origin, only_ids, guard, inspect, accepted)
           format_item = function(draft) return draft.path .. ' · ' .. draft.text end },
           runtime.guard(function(draft)
             if not draft or not valid() then return end
-            if draft.status ~= 'draft' then notify('draft belongs to a pending batch'); return end
-            require('tessera_review.host').select({ 'Edit text', draft.selected and 'Exclude' or 'Include', 'Remove', 'Cancel' },
-              { prompt = 'Draft action' }, runtime.guard(function(action)
-                if not valid() then return end
-                if action == 'Edit text' then M.edit_draft(draft, origin)
-                elseif action == 'Exclude' or action == 'Include' then
-                  mutation({ 'note', 'update' }, vim.json.encode({ id = draft.id, selected = action == 'Include' }))
-                elseif action == 'Remove' then mutation({ 'note', 'delete', draft.id }) end
-              end))
+            draft_menu(draft)
           end))
       end },
     }
-    if origin.from_hub or origin.comparison then
-      actions[#actions + 1] = { id = 'back', label = 'Back', primary = true, run = function() sheet:close() end }
+    actions[#actions + 1] = { id = 'back', label = 'Back', primary = true, run = function() sheet:close() end }
+    for i, entry in ipairs(rows) do
+      local draft, first = entry.draft, entry.first + banner
+      actions[#actions + 1] = { id = 'draft-' .. i, label = 'Draft ' .. i .. ' · L' .. draft.line_start,
+        row_only = true, first_row = first, last_row = first + 1, priority = -1,
+        run = function() draft_menu(draft) end }
     end
     if runtime.capabilities.note_checks then
       actions[#actions + 1] = { id = 'checks', label = 'Check fixes', priority = 15, run = function()
@@ -339,6 +428,7 @@ function M.list(origin, only_ids, guard, inspect, accepted)
       end,
     })
     M.sheet = sheet
+    if sheet then sheet.reload = reload end
   end)
 end
 

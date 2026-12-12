@@ -1,4 +1,4 @@
-local M = { running = {} }
+local M = { running = {}, results = {} }
 local runtime = require('tessera_review.runtime')
 
 function M.provider()
@@ -40,7 +40,8 @@ function M.choose_agent(root, feedback, done, force, identity)
       choices[#choices + 1] = { label = agent.host .. ' · ' .. agent.session,
         args = { 'agent', agent.host, agent.session } }
     end
-    choices[#choices + 1] = { label = 'Inspect only', args = { 'agent', '--clear' } }
+    choices[#choices + 1] = { label = current and 'Inspect only · clear agent' or 'Inspect only',
+      args = { 'agent', '--clear' } }
     choices[#choices + 1] = { label = 'Cancel' }
     require('tessera_review.host').select(choices, { prompt = root .. ' · '
       .. (current and not connected and 'Assigned agent not connected' or 'Send feedback to'),
@@ -49,6 +50,8 @@ function M.choose_agent(root, feedback, done, force, identity)
         if not choice or not choice.args then done(false); return end
         runtime.call('agent', choice.args, root, nil, function(rc, _, _, error)
           if rc ~= 0 then feedback(error) end
+          local hub = package.loaded['tessera_review.hub']
+          if rc == 0 and hub then hub.changed(root) end
           done(rc == 0)
         end)
       end))
@@ -70,10 +73,34 @@ function M.resolve_unpushed(root, callback)
   try('@{upstream}', function() try('@{push}', function() callback(nil) end) end)
 end
 
-function M.show_result()
-  if not M.result then vim.notify('No Plannotator result yet'); return end
-  require('tessera_review.panel').open({ id = 'review-result', label = 'Native review result',
-    lines = vim.split(M.result, '\n', { plain = true }) })
+local function completed(root, feedback, code, data, stdout, stderr)
+  -- The wrapper announces an unbound review before passing native output
+  -- through verbatim. Neither the browser's completion page nor that output
+  -- is an Inbox receipt.
+  local local_only = vim.startswith(stderr, 'Local inspection only:')
+  local delivery = data and type(data.tessera) == 'table' and data.tessera.status
+  local status = local_only and (code == 0 and 'Local only · no agent notified' or 'Local review failed · no agent notified') or
+    delivery == 'accepted' and code == 0 and 'Inbox accepted feedback' or
+    delivery == 'unconfirmed' and 'Delivery unconfirmed' or
+    (code == 0 and 'Review closed · no Inbox receipt' or 'Review exited ' .. code)
+  M.result = stdout .. (stdout ~= '' and stderr ~= '' and '\n' or '') .. stderr
+  M.results[root] = { status = status, output = M.result }
+  if M.on_event then
+    pcall(M.on_event, root, status, (code ~= 0 or delivery == 'unconfirmed') and 'error' or 'done')
+  end
+  local hub = package.loaded['tessera_review.hub']
+  if hub then hub.browser_completed(root) end
+  feedback(status .. ' · :BrowserReviewResult')
+end
+
+function M.show_result(origin)
+  local result = origin and M.results[origin.root]
+  if not result then vim.notify('No Plannotator result for this worktree yet'); return end
+  local reader
+  reader = require('tessera_review.panel').open({ id = 'review-result', label = 'Browser result',
+    source = origin, origin = origin,
+    actions = { { id = 'back', label = 'Back', primary = true, run = function() reader:close() end } },
+    lines = vim.split(result.status .. '\n' .. result.output, '\n', { plain = true }) })
 end
 
 local function open_patch(origin, feedback)
@@ -106,10 +133,7 @@ local function open_patch(origin, feedback)
           -- Submission owns immutable stdin. Later source revocation neither
           -- cancels the native review nor loses its native result/receipt.
           finish()
-          M.result = stdout .. stderr
-          if data and type(data.tessera) == 'table' and data.tessera.status == 'accepted' then
-            feedback('Native Inbox accepted feedback for the assigned agent')
-          else feedback('Review exited ' .. code .. '; :BrowserReviewResult preserves native output and receipt') end
+          completed(frozen.root, feedback, code, data, stdout, stderr)
         end)
     end, false, frozen.identity)
   end)
@@ -172,10 +196,7 @@ function M.open(root, revisions, feedback, origin)
           else vim.list_extend(args, { '--patch-file', '-' }) end
           runtime.call('browser', args, root, not native and result.stdout or nil, function(code, data, stdout, stderr)
             finish()
-            M.result = stdout .. stderr
-            if data and type(data.tessera) == 'table' and data.tessera.status == 'accepted' then
-              feedback('Native Inbox accepted feedback for the assigned agent')
-            else feedback('Review exited ' .. code .. '; :BrowserReviewResult preserves native output and receipt') end
+            completed(root, feedback, code, data, stdout, stderr)
           end)
         end
         if result.stdout ~= '' then launch(); return end
@@ -207,5 +228,5 @@ function M.open(root, revisions, feedback, origin)
   end)
 end
 
-function M.teardown() M.running = {} end
+function M.teardown() M.running, M.on_event = {}, nil end
 return M

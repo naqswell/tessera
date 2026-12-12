@@ -16,7 +16,7 @@ local function observe_geometry()
   if observed_geometry and not vim.deep_equal(now, observed_geometry) then interaction_epoch = interaction_epoch + 1 end
   observed_geometry = now
 end
-local surfaces = { activity = true, general = true, context = true }
+local surfaces = { activity = true, general = true, context = true, task = true }
 local function text(value) return type(value) == 'string' and value ~= '' end
 local function scalar(value)
   return type(value) == 'string' or (type(value) == 'number' and value == value and math.abs(value) ~= math.huge)
@@ -121,16 +121,18 @@ function M.register(spec)
 end
 function M.owns(id) return records[id] ~= nil end
 -- A project visit may outlive the provider or be superseded by a refresh.
-function M.project_status(root, explicit, publish)
+function M.project_status(root, explicit, publish, surface)
   for id, record in pairs(records) do
     local provider = record.project
     if provider then
-      pcall(provider.read, root, explicit, function(label, short)
+      pcall(provider.read, root, explicit, function(label, short, detail, attention, destination)
         local function safe(s) return text(s) and #s <= 128 and not s:find('%c') end
+        if not safe(label) and safe(short) then label = short end
         if live(record) and record.project == provider and safe(label) then
-          publish(provider.token, label, safe(short) and short or nil)
+          publish(provider.token, label, safe(short) and short or nil, safe(detail) and detail or nil,
+            safe(attention) and attention or nil, safe(destination) and destination or nil)
         end
-      end)
+      end, surface)
     end
   end
 end
@@ -244,6 +246,8 @@ function M.entries(surface, batch)
             return (value:gsub('[^%w_-]', function(char) return ('%%%02X'):format(char:byte()) end))
           end
           result[#result + 1] = { id = key(r.id) .. ':' .. key(e.id), module = r.id, label = a.label,
+            task_owner = surface == 'task' and r.project and r.project.token or nil,
+            task_entry = surface == 'task' and e.id or nil,
             project = r.project and r.project.entry == e.id and r.project.token or nil,
             enabled = a.enabled, selected = e.selected, priority = a.priority, shortcut = e.shortcut, compact = e.compact,
             inline_ns = e.inline_ns, badge = e.badge, filter_label = e.filter_label, alongside = e.alongside,
@@ -269,6 +273,7 @@ function M.setup(host, on_change)
   contexts.setup()
   changed = on_change
   host.register_module, host.module_snapshot = M.register, M.snapshot
+  host.task_actions = 1
   host.capture_context, host.context_valid = contexts.capture, contexts.validate
   local group = api.nvim_create_augroup('TesseraModuleRegistry', { clear = true })
   api.nvim_create_autocmd('TabLeave', { group = group,
