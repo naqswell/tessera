@@ -2,6 +2,11 @@
 
 A small integration module for a native [Plannotator](https://github.com/backnotprop/plannotator) setup with Codex or OpenCode.
 
+**Looking for the independent Neovim plugin?** See the
+[mobile-ide development branch](https://github.com/naqswell/tessera-review/tree/mobile-ide/nvim)
+or [try the isolated Jira → Agent → Review demo](https://github.com/naqswell/tessera-agent#mobile-demo).
+The CLI installation below follows `main`.
+
 **Status: simplified development module.** Plannotator owns the UI, review history, threads and native feedback delivery. The selected harness owns its agent sessions. Tessera provides a read-only compatibility check, an optional English prompt preset, an opt-in Rex browser setup script and installation instructions. There is no Tessera task database, agent launcher, callback server, delivery queue or background service. A small final-feedback adapter hands the ordinary CLI result to the exact native Inbox session assigned to the worktree.
 
 Start with [installation and removal](docs/installation.md). Manual review works without an agent or Neovim; connect a selected harness only when agent feedback is needed. For the editor combination, see [install together or separately](docs/install-together.md).
