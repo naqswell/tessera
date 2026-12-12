@@ -235,15 +235,25 @@ class EditorNotes(unittest.TestCase):
 
     def test_last_turn_patch_anchor_keeps_the_saved_patch_context(self):
         self.bind()
-        patch = self.base / 'iteration.patch'
-        lines = ['diff --git a/file.txt b/file.txt', '--- a/file.txt', '+++ b/file.txt',
-                 '@@ -1 +1 @@', '-BASE', '+changed in iteration']
-        patch.write_text('\n'.join(lines) + '\n')
+        self.env['TESSERA_LAST_TURN_GRACE_MS'] = '0'
+        def hook(event, turn):
+            result = self.call('turn', 'hook', 'codex', data=json.dumps({
+                'cwd': str(self.repo), 'session_id': 'explicit-session',
+                'hook_event_name': event, 'turn_id': turn,
+            }))
+            self.assertEqual(result.returncode, 0, result.stderr)
+        hook('UserPromptSubmit', 'one')
+        (self.repo / 'file.txt').write_text('changed in iteration\nsecond\nthird\n')
+        hook('Stop', 'one')
+        iteration = json.loads(self.call('turn', 'current', '--json').stdout)['latest']
+        patch = Path(iteration['patch'])
+        lines = patch.read_text().splitlines()
+        line = lines.index('+changed in iteration') + 1
         revision = {'kind': 'last-turn', 'label': 'Last Turn · completed',
                     'left': {'source': 'patch', 'patch': str(patch)},
                     'right': {'source': 'patch', 'patch': str(patch)},
-                    'iteration': 'iteration-one'}
-        draft = self.add(side='new', lines=(6, 6), excerpt='+changed in iteration',
+                    'iteration': iteration['id']}
+        draft = self.add(side='new', lines=(line, line), excerpt='+changed in iteration',
                          text='Note on the saved iteration', revision=revision)
         listed = self.notes()['drafts'][0]
         self.assertEqual(listed['revision']['kind'], 'last-turn')
@@ -256,7 +266,7 @@ class EditorNotes(unittest.TestCase):
         result = self.send([draft['id']])
         self.assertEqual(result['status'], 'accepted')
         body = self.posts[0]['body']
-        self.assertIn('Last Turn patch lines 6-6', body)
+        self.assertIn(f'Last Turn patch lines {line}-{line}', body)
         self.assertIn('+changed in iteration', body)
 
     def test_stale_excerpt_is_rejected(self):

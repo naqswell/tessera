@@ -11,6 +11,21 @@ first, followed by Unpushed, Uncommitted and the native ranges. Its visible
 title names Last Turn, and **Scope** switches to another range. Choosing Last
 Turn when no turn exists opens an explanation instead of an empty patch.
 
+## Turn history in the independent Neovim plugin
+
+Open **Review → Turn history**. Numbers describe the currently retained list,
+not permanent IDs. Tap a turn to read its saved patch. **Last 2** compares
+the two most recent completed snapshots. For a different range, **Pick pair**
+asks for the newer turn, then an earlier one. The result always reads from
+older to newer. It includes all intervening edits, even those made while
+the agent was idle. Newer live edits are not included.
+
+Tap a path to see its changes. File arrows switch within the same comparison;
+Back returns to the list. A comparison is read-only. To comment, open a
+single saved turn, select a code line and tap **Comment**. Stale or missing
+objects do not trigger fallback to the working tree. A saved patch remains
+independently readable if its snapshot objects are gone.
+
 ## What is captured
 
 - A baseline snapshot when the assigned agent accepts a new user input.
@@ -24,6 +39,9 @@ Turn when no turn exists opens an explanation instead of an empty patch.
   ignored files are not.
 - A patch is capped at 64 MiB; an oversized or unreadable snapshot is marked
   Incomplete rather than claiming a complete result.
+- A submodule whose checkout or contents differ from the parent index is
+  unsupported by capture and makes the result Incomplete. It is not silently
+  represented as an empty completed change.
 - Codex `Interrupt` and `SessionEnd` hooks have a three-second limit. A capture
   killed by that limit may leave an explicit Incomplete result without a patch;
   the normal prompt/Stop paths use longer limits.
@@ -32,11 +50,23 @@ If the harness is busy across several inputs or steering messages, the first
 baseline is preserved for the same continuous iteration. A later input does not
 reset it. A following iteration is a separate record.
 
+Repeated idle/Stop events do not recapture an already stopping iteration or
+extend its grace period. When both the saved execution and incoming event have
+turn IDs, a terminal event for an older execution cannot close the active one.
+Without turn IDs, the boundary remains session-scoped. A patch referenced by a
+saved note is immutable, including during assignment changes and error events.
+An iteration retains the execution IDs observed across steering so that a
+delayed event for an earlier execution is still recognized after completion.
+
 Retention defaults to the latest ten iterations. Set
 `TESSERA_LAST_TURN_LIMIT` to a value from 1 to 1000. Iterations explicitly
 marked as referenced are kept beyond the limit. Patches are ordinary files in
 XDG state, so a later Git garbage collection cannot make a referenced version
 unreadable.
+
+Execution-ID deduplication is limited to retained iteration records. Pruning an
+iteration also removes its execution-ID history; there is no separate permanent
+event ledger.
 
 ## States
 
@@ -51,10 +81,12 @@ unreadable.
 
 The normal observed boundaries are scoped in the state: `prompt-stop` for
 Codex and `execution-idle` for OpenCode. They were checked live on the tested
-versions. Other paths (steering, a continuation after the grace period,
-interrupt, restart or a missing event) still become Incomplete rather than an
-exact completed result. A completed state is not a promise of exactly-once
-processing.
+versions. Automated steering fixtures preserve the first baseline and can
+complete after the final matching idle event; that does not certify every live
+steering or continuation path. Missing or unreliable boundaries become
+Incomplete; observed interruption and failure retain their explicit states.
+A completed state is not a promise of exactly-once processing or recovery
+across restart.
 
 ## Neovim controls
 
@@ -143,6 +175,18 @@ last-turn/<hash>.diagnostic.json
 form prints the ignored event and reason. Neovim Last Turn uses the same fields
 to explain that no agent is assigned, or that the assigned session differs from
 the latest event. A successful matching capture clears the diagnostic.
+
+If a hook cannot acquire capture admission, the diagnostic reason is
+`capture-incomplete`. Unlike an assignment mismatch, this records a missing
+lifecycle boundary. Failure evidence retains the harness, session, execution ID
+when supplied, and event time. Publication verifies ownership; reads mark only
+an affected matching iteration Incomplete. Foreign or stale terminal failures
+cannot replace relevant missed-boundary evidence. Legacy diagnostics without
+execution IDs remain session-scoped and require a matching saved assignment.
+A later idle event or reassignment does not erase applicable failure evidence;
+a new baseline started after the failure clears it. Ordinary native feedback
+delivery does not hold the capture lock, so its callbacks can still report
+prompt/idle boundaries.
 
 One assignment remains in force per worktree. Other sessions are ignored and
 diagnosed; they never create, replace or capture an iteration automatically.

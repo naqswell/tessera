@@ -1,18 +1,33 @@
 # Review workflow
 
-Manual launch is independent of an agent: use [pln from the desired worktree](manual-review.md). Manual feedback returns to its terminal unless a supported native integration already establishes the recipient.
+Manual launch is independent of an agent: use [pln from the desired worktree](manual-review.md). With an explicit worktree assignment, Tessera forwards ordinary **Send Feedback** to that exact native Inbox session. Without an assignment, review is local and its result returns to the terminal or Neovim.
 
 ## Open when a change is ready
 
 This is the default workflow. A permanently open review window is not required.
 
-1. Work on one task in its own worktree and selected native agent session.
-2. When a change is ready for review, have that agent use its supported Plannotator integration. The native Rex browser handler opens the page on the client displaying the terminal.
-3. Read the shown revision, add comments, and press Send Feedback. The waiting native caller receives the result without copying prompts between applications.
-4. The agent assesses the findings, applies justified fixes when authorized, runs relevant checks, and reports outcomes. For ordinary reviews, select the optional review-fix preset if immediate assessment/fixes are wanted instead of upstream's discussion-first prompts.
-5. Review subsequent changes through the next native review the agent presents. A tab reload is not a workflow step; the earlier displayed revision does not silently become a different diff.
+1. Work on one task in its own worktree. Open a local review at any time; an agent is optional.
+2. For agent feedback, connect the selected native harness and Inbox, including the genuine session handshake described in [native setup](native-setup.md). Run `pln agent` in that worktree, or choose the explicit recipient on first browser Review in Neovim. Selection does not launch an agent.
+3. Choose the comparison, then open **Review**. From an ordinary Neovim file, Review first offers the scope list; inside an explicit Changes comparison it opens that exact range in Plannotator. Check both the comparison and the assigned recipient. The browser title includes the recipient prefix.
+4. Read the shown revision, add global, file or line comments, and press native **Send Feedback**. The adapter forwards the native result to the recipient fixed when the review opened. No Threads navigation or copying prompts is required.
+5. Read the delivery result. **Accepted** means native Inbox retained the message, not that the agent read or fixed it. If delivery is unconfirmed, retry the saved receipt with `pln send RECEIPT` from the same worktree; do not create another submission to retry it.
+6. Follow the agent's response and explicitly review its next changes. For ordinary browser review, select the optional review-fix preset if immediate assessment/fixes are wanted instead of upstream's discussion-first prompts. Approval applies to the shown revision only.
 
-This module does not implement a file watcher or its own review/session controller. The selected harness and native integration own when a review is requested and opened. Existing browser preferences remain effective. An independently opened diff does not establish an agent recipient; use an explicitly associated native session.
+An independently opened diff does not establish a recipient. `pln agent --clear` or Neovim's **Inspect only** clears the persistent worktree assignment; changing an assignment affects later reviews, not already opened reviews or prepared sends. See [ordinary feedback](manual-feedback.md) for decisions and recovery.
+
+### Editor notes and Last Turn
+
+For a note beside code, select saved lines and choose **Note**. **Save draft** stays local. **Send note** saves and opens confirmation for only that note; **Drafts N** opens the batch sheet for the selected drafts. Check the recipient and selection, then send. An unconfirmed batch offers same-key Retry. Editor and browser drafts are independent; see [editor notes](editor-notes.md).
+
+Editor-note messages request assessment and justified fixes, while browser messages retain the native prompt behavior selected above. Both paths use the same explicit worktree assignment and native Inbox delivery.
+
+**Last Turn** describes observed worktree changes during an assigned-agent iteration; it is not the entire task or an authorship claim. Keep the current revision open while reading, then choose **New changes** explicitly when another iteration appears. Missing capture boundaries remain explained as Incomplete. See [Last Turn](last-turn.md).
+
+### Agent-initiated review
+
+An agent can also request review through its supported native Plannotator integration. The waiting native caller receives that review's result. Keep this native route distinct from an independently opened `pln` or editor review with an explicit assignment.
+
+Existing browser preferences remain effective. With the optional Rex handler selected, the native browser page opens on the client displaying the terminal. A tab reload is not a workflow step.
 
 On iPhone, ordinary review over native Tailscale publication was tested with an approved free host port and a waiting agent. Both Codex and OpenCode received real global comments, edited the disposable source and acknowledged the result in the same session. These tests used the optional fix preset, not unmodified discussion-first prompts. They do not establish automatic delivery of every subsequent URL to an arbitrary device.
 
@@ -64,4 +79,4 @@ See [live acceptance](live-acceptance.md) and the [mobile/lifecycle review](revi
 
 ## Independent manual comments
 
-For comments you write before choosing an agent, use [native Inbox manual feedback](manual-feedback.md): Reviews → On this computer → local diff → Send to an agent → verify To → Start review. The Codex and OpenCode same-session correction checks passed through the actual native browser controls. This person-authored workflow does not need an agent to publish the first review and does not infer a recipient from the terminal. It remains distinct from a standalone editor patch, whose output returns to Neovim.
+The optional native Inbox route also supports comments before choosing an agent: Reviews → On this computer → local diff → Send to an agent → verify To → Start review. Earlier Codex and OpenCode same-session correction checks used those native browser controls. This is a separate entry path, not a prerequisite for ordinary Send Feedback. A standalone editor patch can use the normal final-feedback adapter when its worktree has an explicit assignment; otherwise its result returns to Neovim.

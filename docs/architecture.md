@@ -14,7 +14,28 @@ The Rust binary provides read-only doctor diagnostics and the foreground pln fee
 
 Recommend one task per worktree and use explicit native thread/session identity. Do not create a parallel task ID or recipient registry until a demonstrated upstream gap requires it. A saved decision, successful delivery and correct processing remain separate events; preserve upstream evidence rather than inventing stronger guarantees.
 
-## Configuration
+## Optional Neovim plugin extraction
+
+The user selected an independently installable `nvim/` plugin owned by Review.
+Its standalone implementation and runtime extensions are under review; the
+existing host integration has not been switched over.
+
+The plugin owns source/comparison capture and Review presentation. Rust retains
+recipient binding, receipts, notes, iteration state and conditional mutation
+checks. Lua remains the native editor UI layer. The optional host owns generic
+registration, navigation, fixed panel chrome and source-context services shared
+with Jira. Neither host registration nor panel rendering owns delivery.
+
+Plugin and runtime installation are separate choices. Teardown removes only
+owned UI and callbacks, never native history or persisted Review state. Browser,
+notes and Last Turn capabilities remain independent. Stock Plannotator stays
+unchanged.
+
+See [the plugin extraction](review-plugin.md) and
+[the runtime protocol](runtime-plugin-protocol.md) for contracts and verification
+limits. Review findings must be resolved before coordinated host cutover.
+
+## Configuration preservation
 
 Use supported native installation/configuration paths and preserve existing settings. The shared repository contains no machine paths, hostnames, credentials or network ports. Diagnostic executable overrides are explicit arguments/environment variables. No service, hook, provider login or permission change is installed by default.
 

@@ -97,8 +97,7 @@ pub(crate) fn pending_receipt(root: &str) -> Result<Option<String>> {
     Ok(read_binding(root)?.and_then(|binding| binding.pending_receipt))
 }
 
-pub(crate) fn clear_pending_receipt(root: &str, receipt: &Path) -> Result<()> {
-    let _lock = assignment_lock(root)?;
+fn clear_pending_receipt_locked(root: &str, receipt: &Path) -> Result<()> {
     if let Some(mut binding) = read_binding(root)?
         && binding
             .pending_receipt
@@ -114,12 +113,17 @@ pub(crate) fn clear_pending_receipt(root: &str, receipt: &Path) -> Result<()> {
 #[derive(Debug)]
 pub(crate) struct ReceiptState {
     pub(crate) status: String,
+    pub(crate) worktree: String,
+    pub(crate) decision: Value,
 }
 
 pub(crate) fn receipt_state(file: &Path) -> Result<ReceiptState> {
     let packet: Receipt = serde_json::from_slice(&fs::read(file)?)?;
+    ensure!(packet.version == 1, "Unsupported receipt version");
     Ok(ReceiptState {
         status: packet.status,
+        worktree: packet.worktree,
+        decision: packet.decision,
     })
 }
 
@@ -184,6 +188,9 @@ pub(crate) fn save(file: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
+// Serializes binding metadata and receipt delivery, including native callbacks.
+// Hooks must never take this lock. Identity changes additionally take the
+// capture lock first; metadata-only writers preserve the assigned target.
 fn assignment_lock(root: &str) -> Result<File> {
     let file = binding_file(root)?.with_extension("lock");
     parent_dir(&file)?;
@@ -198,6 +205,33 @@ fn assignment_lock(root: &str) -> Result<File> {
     lock.try_lock()
         .context("Another feedback operation is in progress for this worktree; retry later")?;
     Ok(lock)
+}
+
+/// Scoped metadata operations. Callers holding a draft lock acquire this second.
+pub(crate) struct AssignmentGuard<'a> {
+    root: &'a str,
+    _lock: File,
+}
+
+impl<'a> AssignmentGuard<'a> {
+    pub(crate) fn acquire(root: &'a str) -> Result<Self> {
+        Ok(Self {
+            root,
+            _lock: assignment_lock(root)?,
+        })
+    }
+
+    pub(crate) fn target(&self) -> Result<Option<Target>> {
+        assigned_target(self.root)
+    }
+
+    pub(crate) fn pending(&self) -> Result<Option<String>> {
+        pending_receipt(self.root)
+    }
+
+    pub(crate) fn clear(&self, receipt: &Path) -> Result<()> {
+        clear_pending_receipt_locked(self.root, receipt)
+    }
 }
 
 fn valid_thread(thread: &str) -> bool {
@@ -411,14 +445,122 @@ fn valid_identity(value: &str, limit: usize) -> bool {
         })
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AgentMessage {
+    worktree: String,
+    to: Target,
+    body: String,
+    key: String,
+}
+
+fn message_file(root: &str, key: &str) -> Result<PathBuf> {
+    ensure!(
+        key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit()),
+        "Invalid request key"
+    );
+    let hash: String = Sha256::digest(format!("{root}\0{key}"))
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(state_dir()?
+        .join("receipts")
+        .join(format!("message-{hash}.json")))
+}
+
+pub(crate) fn pending_message(root: &str) -> Option<Value> {
+    let binding = read_binding(root).ok()??;
+    let path = PathBuf::from(binding.pending_receipt?);
+    if path.parent()? != state_dir().ok()?.join("receipts")
+        || !path.file_name()?.to_str()?.starts_with("message-")
+    {
+        return None;
+    }
+    let packet: Receipt = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+    let key = packet.decision.get("agent_message")?.as_str()?;
+    if path != message_file(root, key).ok()?
+        || packet.worktree != root
+        || packet.request.to != binding.to
+    {
+        return None;
+    }
+    Some(json!({"worktree":root,"to":binding.to,"body":packet.request.body,"key":key}))
+}
+
+async fn person_message(native: &OsStr, root: &str) -> Result<i32> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    io::stdin().take(131073).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= 131072, "Message input too large");
+    let msg: AgentMessage = serde_json::from_slice(&bytes)?;
+    ensure!(
+        msg.worktree == root && !msg.body.trim().is_empty() && msg.body.len() <= 16384,
+        "Invalid message or worktree"
+    );
+    let file = message_file(root, &msg.key)?;
+    {
+        let guard = AssignmentGuard::acquire(root)?;
+        let conflict = if guard.target()?.as_ref() != Some(&msg.to) {
+            Some("recipient_changed")
+        } else if guard
+            .pending()?
+            .is_some_and(|saved| !same_receipt(&saved, &file))
+        {
+            Some("pending_receipt")
+        } else {
+            None
+        };
+        if let Some(reason) = conflict {
+            println!(
+                "{}",
+                json!({"version":1,"worktree":root,"key":msg.key,"to":msg.to,
+                "status":"conflict","reason":reason})
+            );
+            return Ok(1);
+        }
+        if file.try_exists()? {
+            let saved: Receipt = serde_json::from_slice(&fs::read(&file)?)?;
+            ensure!(
+                saved.worktree == root
+                    && saved.decision["agent_message"] == msg.key
+                    && saved.request.body == msg.body
+                    && saved.request.to == msg.to,
+                "Saved message differs from confirmation"
+            );
+        } else {
+            write_outgoing(
+                root,
+                &file,
+                &msg.to,
+                msg.body,
+                format!("tessera-review-{}", uuid::Uuid::new_v4()),
+                json!({"agent_message":msg.key}),
+            )?;
+        }
+    }
+    // Delivery takes the assignment lock again and verifies the frozen recipient.
+    let accepted = deliver_receipt(native, &file, root).await.is_ok();
+    println!(
+        "{}",
+        json!({"version":1,"worktree":root,"key":msg.key,"to":msg.to,
+        "status":if accepted {"accepted"} else {"unconfirmed"}})
+    );
+    Ok(0)
+}
+
 async fn agent(native: &OsStr, args: &[OsString]) -> Result<i32> {
     let root = worktree(None).await?;
+    if args == strings(&["--message"]) {
+        return person_message(native, &root).await;
+    }
     let file = binding_file(&root)?;
     if args == strings(&["--clear"]) {
+        let _capture = super::turn::assignment_change_lock(&root)?;
         let _lock = assignment_lock(&root)?;
         if file.exists() {
             fs::remove_file(file)?;
         }
+        _capture.clear_diagnostic(&root);
         println!("Agent assignment cleared for this worktree.");
         return Ok(0);
     }
@@ -437,6 +579,7 @@ async fn agent(native: &OsStr, args: &[OsString]) -> Result<i32> {
             host: host.to_owned(),
             session: session.to_owned(),
         };
+        let _capture = super::turn::assignment_change_lock(&root)?;
         let _lock = assignment_lock(&root)?;
         let current = read_binding(&root)?;
         let mut binding = current
@@ -454,7 +597,7 @@ async fn agent(native: &OsStr, args: &[OsString]) -> Result<i32> {
             binding.thread_id = current.thread_id;
         }
         save(&file, &binding)?;
-        super::turn::clear_diagnostic(&root);
+        _capture.clear_diagnostic(&root);
         println!(
             "Agent assignment: {} {} (this worktree only; Last Turn uses this exact session).",
             binding.to.host, binding.to.session
@@ -524,6 +667,7 @@ async fn agent(native: &OsStr, args: &[OsString]) -> Result<i32> {
     } else {
         bail!("Usage: pln agent [--json | --clear | --bind HOST SESSION | HOST SESSION]")
     };
+    let _capture = super::turn::assignment_change_lock(&root)?;
     let _lock = assignment_lock(&root)?;
     let current = read_binding(&root)?;
     let mut binding = current
@@ -541,7 +685,7 @@ async fn agent(native: &OsStr, args: &[OsString]) -> Result<i32> {
         binding.thread_id = current.thread_id;
     }
     save(&file, &binding)?;
-    super::turn::clear_diagnostic(&root);
+    _capture.clear_diagnostic(&root);
     println!(
         "Feedback recipient: {} {} (this worktree only).",
         binding.to.host, binding.to.session
@@ -550,6 +694,8 @@ async fn agent(native: &OsStr, args: &[OsString]) -> Result<i32> {
 }
 
 async fn deliver(native: &OsStr, file: &Path, packet: &mut Receipt, root: &str) -> Result<i32> {
+    let _lock = assignment_lock(root)?;
+    *packet = serde_json::from_slice(&fs::read(file)?)?;
     ensure!(
         packet.version == 1 && packet.worktree == root,
         "This receipt does not belong to the current worktree"
@@ -564,7 +710,6 @@ async fn deliver(native: &OsStr, file: &Path, packet: &mut Receipt, root: &str) 
                 .starts_with("tessera-review-"),
         "Invalid receipt request"
     );
-    let _lock = assignment_lock(root)?;
     if packet.status == "accepted" {
         remember_thread(
             root,
@@ -579,7 +724,6 @@ async fn deliver(native: &OsStr, file: &Path, packet: &mut Receipt, root: &str) 
         return Ok(0);
     }
     ensure!(packet.status == "unconfirmed", "Invalid receipt status");
-    let inbox = Inbox::new(native).await?;
     let mut binding = read_binding(root)?
         .context("The worktree assignment changed; receipt retained without sending")?;
     ensure!(
@@ -592,6 +736,7 @@ async fn deliver(native: &OsStr, file: &Path, packet: &mut Receipt, root: &str) 
             "Confirm the earlier receipt first: pln send {pending}"
         );
     }
+    let inbox = Inbox::new(native).await?;
     if !packet.extra.contains_key("reply_to") {
         let thread = match binding.thread_id.clone() {
             Some(thread) => Some(thread),
@@ -677,6 +822,13 @@ async fn native_call(native: &OsStr, command: &str, args: &[OsString]) -> Result
 }
 
 async fn open_inbox(native: &OsStr, args: &[OsString]) -> Result<i32> {
+    if args.first().is_some_and(|arg| arg == "--open") && args.len() > 1 {
+        ensure!(
+            args.len() == 2 && args[1].to_str().is_some_and(valid_thread),
+            "Usage: pln inbox --open [THREAD]; THREAD must contain only ASCII letters, digits or underscores"
+        );
+        return native_call(native, "inbox", args).await;
+    }
     if !args.is_empty() && args != strings(&["--open"]) {
         return native_call(native, "inbox", args).await;
     }

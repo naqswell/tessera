@@ -16,6 +16,8 @@ Do not claim agent delivery, a protection profile, or stable phone access is ope
 
 Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked` for code changes. Use isolated temporary repositories for integration tests. Never test push, merge, rebase, or discard against a real project.
 
+Write new runtime state-machine, identity, persistence and concurrency regression tests in Rust. Use Rust unit tests for internal rules and isolated Rust integration tests for CLI/process boundaries. Python remains appropriate for setup helpers and external harness/installation checks; do not put runtime behavior in Python or add a parallel Python copy of the same new runtime regression. Preserve existing external test coverage when moving a scenario.
+
 Perform a separate code review before reporting an implementation milestone complete. Check Git side effects, state races, process failures, identity binding, and unsupported-security claims. Record material findings and fixes. Formatting, compilation, and automated tests do not replace that review.
 
 Do not create commits, publish releases, install global hooks, modify ACLs, or enable login services unless the user explicitly requests the action. Application commit defaults do not authorize committing this repository.
@@ -40,8 +42,22 @@ The user rejected a mandatory Threads flow. Keep the stock Plannotator diff and 
 
 ## Last Turn
 
+Ownership transition: the user explicitly selected an independent Review
+Neovim plugin in `nvim/`. The legacy host UI described below remains operational
+until coordinated cutover passes independent review and composition tests.
+New plugin UI belongs to Tessera Review; shared navigation and layout belong to
+the host. Do not delete the legacy implementation or install the new package
+implicitly during extraction.
+
 src/turn.rs owns iteration capture, self-contained patches and retention. Snapshots must use a throwaway index and leave the real index, HEAD, branch, refs and worktree untouched; do not create commits for snapshots. Capture only the explicitly assigned session. Preserve the first baseline across steering; finalize on observed idle after a grace period; expose Failed/Interrupted/Incomplete instead of guessing. Keep patches readable without unreferenced Git objects. Harness adapters are opt-in and must not install global hooks automatically. Normal boundaries are scoped as `prompt-stop` or `execution-idle`; other paths and missing events must remain Incomplete until separately certified. Run test_last_turn.py, test_turn_adapter.py and the Neovim check_last_turn.lua. The Lua Last Turn view belongs to tessera-nvim; Last Turn notes anchor to saved patch lines and mark the iteration referenced. Keep stock Plannotator untouched.
 
 ## Editor notes
+
+For the selected plugin extraction, keep domain validation, persistence,
+recipient checks and concurrency rules in Rust. Lua owns Neovim presentation,
+source capture and event wiring. New plugin send/discard actions require the
+negotiated conditional runtime contracts; never fall back to unconditional
+operations when these capabilities are missing. Preserve persisted state
+through plugin setup, teardown and host cutover.
 
 src/notes.rs owns local editor drafts and batch intent under XDG state; it is not a second delivery queue. Saving must never send. Sending freezes the current worktree assignment and reuses the existing native receipt/person-message path. Preserve each anchor's revision, side, range and original excerpt; never silently re-anchor after code changes. Keep Neovim and Plannotator drafts independent at this stage. The Lua UI belongs to tessera-nvim and must keep stock Plannotator untouched. Run test_editor_notes.py and the Neovim check_review_notes.lua for changes. Last Turn iteration capture is separate work; do not infer a completed iteration from editor notes.

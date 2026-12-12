@@ -15,6 +15,7 @@ use std::{
 use tokio::process::Command;
 
 const STATE_VERSION: u8 = 1;
+mod compare;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Change {
@@ -35,6 +36,10 @@ struct Turn {
     session: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_id: Option<String>,
+    // turn_id remains the latest execution for active-boundary matching.
+    // Keep prior IDs too, so delayed terminals remain duplicates after idle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    turn_ids: Vec<String>,
     status: String,
     started_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,6 +60,8 @@ struct Turn {
     boundary: String,
     #[serde(default)]
     referenced: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assistant_message: Option<String>,
 }
 
 fn boundary_default() -> String {
@@ -74,6 +81,18 @@ struct Store {
     version: u8,
     worktree: String,
     iterations: Vec<Turn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    admission: Option<Admission>,
+}
+
+/// One in-flight prompt, owned by the capture lock. This is not a queue: it
+/// supplies identity during snapshot IO and is removed by the final store write.
+#[derive(Deserialize, Serialize)]
+struct Admission {
+    harness: String,
+    session: String,
+    turn_id: Option<String>,
+    started_at: u64,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -82,6 +101,10 @@ struct Diagnostic {
     worktree: String,
     event: String,
     session: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_id: Option<String>,
     assigned: Option<super::feedback::Target>,
     reason: String,
     at: u64,
@@ -137,22 +160,78 @@ fn diagnostic_file(root: &str) -> Result<PathBuf> {
     Ok(state_root()?.join(format!("{}.diagnostic.json", hash(root))))
 }
 
+// Diagnostic writers do not need capture: in particular, an admission timeout
+// must be reportable while another process holds capture. This short lock only
+// covers local diagnostic IO and is never held while acquiring capture.
+fn diagnostic_lock(root: &str) -> Result<File> {
+    let file = diagnostic_file(root)?.with_extension("lock");
+    super::feedback::parent_dir(&file)?;
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let lock = options.open(file)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 fn write_diagnostic(
     root: &str,
     event: &str,
+    harness: &str,
     session: &str,
-    assigned: Option<super::feedback::Target>,
+    turn_id: Option<&str>,
     reason: &str,
+    at: u64,
 ) {
+    let Ok(_lock) = diagnostic_lock(root) else {
+        return;
+    };
+    // Identity writers also hold diagnostic_lock. Check ownership here, not
+    // before waiting for this lock or before an assignment transition.
+    let Ok(target) = super::feedback::assigned_target(root) else {
+        return;
+    };
     let value = Diagnostic {
         version: 1,
         worktree: root.to_owned(),
         event: event.to_owned(),
         session: session.to_owned(),
-        assigned,
+        harness: Some(harness.to_owned()),
+        turn_id: turn_id.map(str::to_owned),
+        assigned: target.clone(),
         reason: reason.to_owned(),
-        at: now(),
+        at,
     };
+    if reason == "capture-incomplete" {
+        if !diagnostic_owned(&value, target.as_ref())
+            || !(event == "prompt" || terminal_event(event))
+        {
+            return;
+        }
+        let Ok(store) = load(root) else {
+            return;
+        };
+        // Admission is authoritative during snapshot IO, even before the new
+        // iteration exists. Otherwise retained IDs reject known older events.
+        if stale_failure(&value, &store) {
+            return;
+        }
+        if read_diagnostic(root).is_some_and(|previous| {
+            previous.reason == "capture-incomplete"
+                && diagnostic_owned(&previous, target.as_ref())
+                && failure_relevant(&previous, &store)
+        }) {
+            return;
+        }
+    } else if read_diagnostic(root).is_some_and(|previous| {
+        previous.reason == "capture-incomplete" && diagnostic_owned(&previous, target.as_ref())
+    }) {
+        return;
+    }
     if let Ok(file) = diagnostic_file(root) {
         let _ = super::feedback::save(&file, &value);
     }
@@ -167,8 +246,15 @@ fn read_diagnostic(root: &str) -> Option<Diagnostic> {
     (value.version == 1 && value.worktree == root).then_some(value)
 }
 
-pub(crate) fn clear_diagnostic(root: &str) {
-    if let Ok(file) = diagnostic_file(root) {
+fn clear_hook_diagnostic(root: &str, baseline_started: Option<u64>) {
+    let Ok(_lock) = diagnostic_lock(root) else {
+        return;
+    };
+    if read_diagnostic(root).is_some_and(|diagnostic| {
+        diagnostic.reason != "capture-incomplete"
+            || baseline_started.is_some_and(|started| started > diagnostic.at)
+    }) && let Ok(file) = diagnostic_file(root)
+    {
         let _ = fs::remove_file(file);
     }
 }
@@ -197,6 +283,40 @@ fn lock_file(root: &str) -> Result<File> {
     Ok(lock)
 }
 
+pub(crate) struct AssignmentChangeGuard {
+    _capture: File,
+    _diagnostic: File,
+}
+
+impl AssignmentChangeGuard {
+    pub(crate) fn clear_diagnostic(&self, root: &str) {
+        // The diagnostic lock is already held through the binding mutation.
+        // Same-target rebinding must not erase an unresolved missed boundary.
+        let Ok(target) = super::feedback::assigned_target(root) else {
+            return;
+        };
+        if read_diagnostic(root).is_some_and(|diagnostic| {
+            diagnostic.reason != "capture-incomplete"
+                || !diagnostic_owned(&diagnostic, target.as_ref())
+        }) && let Ok(file) = diagnostic_file(root)
+        {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+
+/// Identity writers take capture, then the short diagnostic IO lock, then try
+/// the feedback binding/delivery lock without waiting on delivery. No diagnostic
+/// writer takes capture or delivery, so native capture callbacks cannot invert.
+pub(crate) fn assignment_change_lock(root: &str) -> Result<AssignmentChangeGuard> {
+    let capture = lock_file(root)?;
+    let diagnostic = diagnostic_lock(root)?;
+    Ok(AssignmentChangeGuard {
+        _capture: capture,
+        _diagnostic: diagnostic,
+    })
+}
+
 fn lock_file_wait(root: &str, wait_ms: u64) -> Result<File> {
     let deadline = now().saturating_add(wait_ms);
     loop {
@@ -218,6 +338,7 @@ fn load(root: &str) -> Result<Store> {
             version: STATE_VERSION,
             worktree: root.to_owned(),
             iterations: Vec::new(),
+            admission: None,
         });
     }
     let store: Store = serde_json::from_slice(&fs::read(&file)?)
@@ -364,6 +485,24 @@ async fn snapshot_tree(root: &str, objects: &Path, real: &Path) -> Result<String
         if mode == "160000" {
             gitlinks.insert(path, object.to_owned());
         }
+    }
+    for path in gitlinks.keys() {
+        let checked = git(
+            root,
+            &[
+                "diff-files",
+                "--quiet",
+                "--ignore-submodules=none",
+                "--",
+                path,
+            ],
+            60,
+        )
+        .await?;
+        ensure!(
+            checked.status.success(),
+            "Unsupported dirty or changed submodule: {path}; Last Turn is incomplete"
+        );
     }
 
     #[cfg(unix)]
@@ -591,6 +730,16 @@ async fn capture_end(
     status: &str,
     error: Option<String>,
 ) -> Result<()> {
+    // A referenced artifact is immutable, including when assignment changes or
+    // an error arrives during the idle grace period.
+    if turn.referenced && turn.patch.is_some() {
+        turn.status = status.into();
+        if error.is_some() {
+            turn.error = error;
+        }
+        turn.ended_at = Some(now());
+        return Ok(());
+    }
     let mut failure = error;
     let paths = object_paths(root).await;
     if let Ok((objects, real)) = paths {
@@ -695,6 +844,195 @@ fn active_mut(store: &mut Store) -> Option<&mut Turn> {
         .iterations
         .iter_mut()
         .find(|turn| matches!(turn.status.as_str(), "running" | "stopping"))
+}
+
+fn observed_id(turn: &Turn, id: &str) -> bool {
+    // The fallback reads records written before turn_ids was introduced.
+    turn.turn_id.as_deref() == Some(id) || turn.turn_ids.iter().any(|saved| saved == id)
+}
+
+fn observe_id(turn: &mut Turn, id: &str) {
+    if let Some(previous) = &turn.turn_id
+        && !turn.turn_ids.contains(previous)
+    {
+        turn.turn_ids.push(previous.clone());
+    }
+    if !turn.turn_ids.iter().any(|saved| saved == id) {
+        turn.turn_ids.push(id.to_owned());
+    }
+    turn.turn_id = Some(id.to_owned());
+}
+
+fn terminal_event(event: &str) -> bool {
+    matches!(
+        event,
+        "idle" | "stop" | "interrupt" | "failed" | "error" | "end"
+    )
+}
+
+fn terminal_id_matches(current: Option<&str>, incoming: Option<&str>) -> bool {
+    current.is_none() || incoming.is_none() || current == incoming
+}
+
+fn diagnostic_owned(diagnostic: &Diagnostic, target: Option<&super::feedback::Target>) -> bool {
+    let (Some(saved), Some(target)) = (&diagnostic.assigned, target) else {
+        return false;
+    };
+    // Legacy diagnostics lack harness/turn_id. Only their saved assignment can
+    // establish host identity; absent execution IDs retain session scope.
+    let harness = diagnostic.harness.as_deref().unwrap_or(&saved.host);
+    saved.session == diagnostic.session
+        && assigned(&saved.host, &saved.session, target)
+        && assigned(harness, &diagnostic.session, target)
+}
+
+fn diagnostic_matches_turn(diagnostic: &Diagnostic, turn: &Turn) -> bool {
+    let target = super::feedback::Target {
+        host: turn.harness.clone(),
+        session: turn.session.clone(),
+    };
+    diagnostic_owned(diagnostic, Some(&target))
+        && turn.started_at <= diagnostic.at
+        && (diagnostic.event == "prompt"
+            || (terminal_event(&diagnostic.event)
+                && terminal_id_matches(turn.turn_id.as_deref(), diagnostic.turn_id.as_deref())))
+}
+
+fn stale_failure(diagnostic: &Diagnostic, store: &Store) -> bool {
+    if let Some(admission) = &store.admission {
+        return !diagnostic_matches_admission(diagnostic, admission);
+    }
+    if !terminal_event(&diagnostic.event) {
+        return false;
+    }
+    let Some(id) = diagnostic.turn_id.as_deref() else {
+        return false;
+    };
+    if active(store).is_some_and(|turn| diagnostic_matches_turn(diagnostic, turn)) {
+        return false;
+    }
+    store.iterations.iter().any(|turn| {
+        let target = super::feedback::Target {
+            host: turn.harness.clone(),
+            session: turn.session.clone(),
+        };
+        diagnostic_owned(diagnostic, Some(&target)) && observed_id(turn, id)
+    })
+}
+
+fn failure_relevant(diagnostic: &Diagnostic, store: &Store) -> bool {
+    if let Some(admission) = &store.admission {
+        return diagnostic_matches_admission(diagnostic, admission);
+    }
+    if let Some(turn) = active(store) {
+        diagnostic_matches_turn(diagnostic, turn)
+    } else {
+        // Preserve a missed initial prompt when there is no iteration to mark.
+        // Once a later baseline exists, the old evidence no longer blocks it.
+        !store
+            .iterations
+            .iter()
+            .any(|turn| turn.started_at > diagnostic.at)
+            && !stale_failure(diagnostic, store)
+    }
+}
+
+fn diagnostic_matches_admission(diagnostic: &Diagnostic, admission: &Admission) -> bool {
+    let target = super::feedback::Target {
+        host: admission.harness.clone(),
+        session: admission.session.clone(),
+    };
+    diagnostic_owned(diagnostic, Some(&target))
+        && diagnostic.at >= admission.started_at
+        && (diagnostic.event == "prompt"
+            || (terminal_event(&diagnostic.event)
+                && terminal_id_matches(
+                    admission.turn_id.as_deref(),
+                    diagnostic.turn_id.as_deref(),
+                )))
+}
+
+/// Called only after taking capture. A remaining admission therefore belongs
+/// to a process that failed before publishing its result. Never resume it using
+/// a fresh baseline or merge a later prompt into its uncertain interval.
+fn recover_admission(store: &mut Store) -> bool {
+    let Some(admission) = store.admission.take() else {
+        return false;
+    };
+    let error = "Prompt capture ended before its result was saved; the iteration is incomplete";
+    if let Some(turn) = active_mut(store) {
+        let same_session = turn.harness == admission.harness && turn.session == admission.session;
+        let continuing = same_session
+            && !turn.referenced
+            && (turn.status == "running"
+                || terminal_id_matches(turn.turn_id.as_deref(), admission.turn_id.as_deref()));
+        if continuing {
+            if let Some(id) = &admission.turn_id {
+                observe_id(turn, id);
+            }
+            turn.status = "incomplete".into();
+            turn.error = Some(error.into());
+            turn.ended_at = Some(now());
+            return true;
+        }
+        // Keep the prior reviewed bytes. A different prompt after observed
+        // idle does not invalidate that earlier boundary.
+        if same_session && turn.status == "stopping" {
+            turn.status = if turn.patch.is_some() && turn.error.is_none() {
+                "completed".into()
+            } else {
+                "incomplete".into()
+            };
+            turn.ended_at = turn.stopped_at;
+        } else {
+            turn.status = "incomplete".into();
+            turn.error = Some(error.into());
+            turn.ended_at = Some(now());
+        }
+    }
+    store.iterations.push(Turn {
+        id: uuid::Uuid::new_v4().to_string(),
+        harness: admission.harness,
+        session: admission.session,
+        turn_ids: admission.turn_id.iter().cloned().collect(),
+        turn_id: admission.turn_id,
+        status: "incomplete".into(),
+        started_at: admission.started_at,
+        stopped_at: None,
+        ended_at: Some(now()),
+        before_tree: None,
+        after_tree: None,
+        patch: None,
+        files: Vec::new(),
+        error: Some(error.into()),
+        boundary: "missing-baseline".into(),
+        referenced: false,
+        assistant_message: None,
+    });
+    true
+}
+
+fn apply_capture_failure(root: &str, store: &mut Store) -> bool {
+    let Some(diagnostic) = read_diagnostic(root).filter(|d| d.reason == "capture-incomplete")
+    else {
+        return false;
+    };
+    let Ok(target) = super::feedback::assigned_target(root) else {
+        return false;
+    };
+    if diagnostic_owned(&diagnostic, target.as_ref())
+        && let Some(turn) = active_mut(store)
+        && diagnostic_matches_turn(&diagnostic, turn)
+    {
+        turn.status = "incomplete".into();
+        turn.error = Some(format!(
+            "The {} capture could not acquire the worktree lock; a lifecycle boundary was missed",
+            diagnostic.event
+        ));
+        turn.ended_at = Some(diagnostic.at);
+        return true;
+    }
+    false
 }
 
 fn grace_ms() -> u64 {
@@ -845,6 +1183,7 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
     io::stdin().read_to_string(&mut text)?;
     ensure!(!text.trim().is_empty(), "Hook input is empty");
     let input: HookInput = serde_json::from_str(&text).context("Invalid hook payload")?;
+    let event_started_at = now();
     let Some(event) = event_of(&input, harness) else {
         return Ok(());
     };
@@ -854,26 +1193,96 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
     let Some(root) = worktree_from(input.cwd.as_deref()).await? else {
         return Ok(());
     };
+    // All identity writers take capture. Delivery only updates metadata and
+    // never changes the target, so its callback can capture without inversion.
+    let wait_ms = std::env::var("TESSERA_LAST_TURN_LOCK_WAIT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(30_000)
+        .min(30_000);
+    let _lock = match lock_file_wait(&root, wait_ms) {
+        Ok(lock) => lock,
+        Err(error) => {
+            write_diagnostic(
+                &root,
+                &event,
+                harness,
+                &session,
+                input.turn_id.as_deref(),
+                "capture-incomplete",
+                event_started_at,
+            );
+            return Err(error).context("Last Turn is incomplete: capture admission failed");
+        }
+    };
     let target = super::feedback::assigned_target(&root)?;
     if let Some(target) = &target {
         if !assigned(harness, &session, target) {
             write_diagnostic(
                 &root,
                 &event,
+                harness,
                 &session,
-                Some(target.clone()),
+                input.turn_id.as_deref(),
                 "session-mismatch",
+                event_started_at,
             );
             return Ok(());
         }
     } else {
-        write_diagnostic(&root, &event, &session, None, "not-assigned");
+        write_diagnostic(
+            &root,
+            &event,
+            harness,
+            &session,
+            input.turn_id.as_deref(),
+            "not-assigned",
+            event_started_at,
+        );
         return Ok(());
     }
-    let _lock = lock_file_wait(&root, 30_000)?;
     let mut store = load(&root)?;
+    recover_admission(&mut store);
+    apply_capture_failure(&root, &mut store);
     finalize_stale(&mut store);
+    if event == "prompt" {
+        // Publish before orphan/end/baseline snapshots. The capture lock still
+        // excludes readers and assignment changes; timeout writers use this
+        // identity rather than the previous persisted active iteration.
+        let turn_id = input.turn_id.clone().or_else(|| {
+            active(&store)
+                .filter(|turn| {
+                    turn.harness == harness && turn.session == session && !turn.referenced
+                })
+                .and_then(|turn| turn.turn_id.clone())
+        });
+        store.admission = Some(Admission {
+            harness: harness.into(),
+            session: session.clone(),
+            turn_id,
+            started_at: event_started_at,
+        });
+        // A failed write stops admission before snapshot IO. The previous
+        // atomic store remains available for recovery/retry.
+        save_store(&root, &store)?;
+    }
     finalize_orphans(&root, &mut store).await?;
+    if event != "prompt"
+        && active(&store).is_some_and(|turn| {
+            !terminal_id_matches(turn.turn_id.as_deref(), input.turn_id.as_deref())
+        })
+    {
+        // A delayed terminal event must not close a newer execution. Hooks
+        // without turn IDs retain their session-scoped boundary semantics.
+        save_store(&root, &store)?;
+        return Ok(());
+    }
+    if terminal_event(&event)
+        && let Some(turn) = active_mut(&mut store)
+        && let Some(id) = &input.turn_id
+    {
+        observe_id(turn, id);
+    }
     match event.as_str() {
         "prompt" => {
             let mut resume = false;
@@ -913,6 +1322,7 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
             if resume {
                 if let Some(turn) = active_mut(&mut store) {
                     turn.status = "running".into();
+                    turn.assistant_message = None;
                     turn.stopped_at = None;
                     turn.ended_at = None;
                     turn.after_tree = None;
@@ -921,8 +1331,8 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
                     }
                     turn.files.clear();
                     turn.error = None;
-                    if turn.turn_id.is_none() {
-                        turn.turn_id = input.turn_id.clone();
+                    if let Some(id) = &input.turn_id {
+                        observe_id(turn, id);
                     }
                 }
             } else {
@@ -944,13 +1354,14 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
                     harness: harness.into(),
                     session,
                     turn_id: input.turn_id.clone(),
+                    turn_ids: input.turn_id.iter().cloned().collect(),
                     status: if tree.is_some() {
                         "running"
                     } else {
                         "incomplete"
                     }
                     .into(),
-                    started_at: now(),
+                    started_at: event_started_at,
                     stopped_at: None,
                     ended_at: None,
                     before_tree: tree,
@@ -960,18 +1371,29 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
                     error,
                     boundary: boundary_for(harness).into(),
                     referenced: false,
+                    assistant_message: None,
                 };
                 store.iterations.push(turn);
             }
         }
         "idle" | "stop" => {
             if let Some(turn) = active_mut(&mut store) {
-                capture_end(&root, turn, "stopping", None).await?;
-                turn.stopped_at = Some(now());
+                if turn.status == "running" {
+                    capture_end(&root, turn, "stopping", None).await?;
+                    if std::env::var("TESSERA_CAPTURE_AGENT_MESSAGE").as_deref() == Ok("1") {
+                        turn.assistant_message = input
+                            .last_assistant_message
+                            .clone()
+                            .filter(|text| !text.trim().is_empty() && text.len() <= 16384);
+                    }
+                    turn.stopped_at = Some(now());
+                }
             } else {
                 let duplicate = input.turn_id.as_ref().is_some_and(|turn_id| {
                     store.iterations.iter().any(|turn| {
-                        turn.session == session && turn.turn_id.as_deref() == Some(turn_id.as_str())
+                        turn.session == session
+                            && turn.harness == harness
+                            && observed_id(turn, turn_id)
                     })
                 });
                 if !duplicate && input.turn_id.is_some() {
@@ -980,6 +1402,7 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
                         harness: harness.into(),
                         session,
                         turn_id: input.turn_id.clone(),
+                        turn_ids: input.turn_id.iter().cloned().collect(),
                         status: "incomplete".into(),
                         started_at: now(),
                         stopped_at: None,
@@ -994,6 +1417,7 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
                         ),
                         boundary: "missing-baseline".into(),
                         referenced: false,
+                        assistant_message: None,
                     });
                 }
             }
@@ -1063,12 +1487,23 @@ async fn hook(harness: &str, _args: &[OsString]) -> Result<()> {
         }
         _ => {}
     }
+    apply_capture_failure(&root, &mut store);
+    store.admission = None;
     let removed = prune_with_limit(&mut store, retention_limit())?;
     save_store(&root, &store)?;
     for path in removed {
         let _ = fs::remove_file(path);
     }
-    clear_diagnostic(&root);
+    // A later ID-less idle must not erase evidence of a missed prompt. Keep
+    // admission failures visible until a new baseline starts after the failure
+    // rather than merely rebinding. Also preserve failures written while this
+    // hook was capturing.
+    clear_hook_diagnostic(
+        &root,
+        (event == "prompt")
+            .then(|| active(&store).map(|turn| turn.started_at))
+            .flatten(),
+    );
     Ok(())
 }
 
@@ -1082,10 +1517,12 @@ fn view(turn: &Turn) -> Value {
         "harness": turn.harness,
         "session": turn.session,
         "turn_id": turn.turn_id,
+        "turn_ids": turn.turn_ids,
         "status": turn.status,
         "started_at": turn.started_at,
         "stopped_at": turn.stopped_at,
         "ended_at": turn.ended_at,
+        "snapshot": compare::token(turn),
         "patch": turn.patch,
         "patch_exists": patch_exists,
         "files": turn.files,
@@ -1096,7 +1533,7 @@ fn view(turn: &Turn) -> Value {
 }
 
 fn list_summary(store: &Store) -> Vec<Value> {
-    let mut turns: Vec<&Turn> = store.iterations.iter().collect();
+    let mut turns: Vec<&Turn> = store.iterations.iter().rev().collect();
     turns.sort_by_key(|turn| std::cmp::Reverse(turn.started_at));
     turns.iter().map(|turn| view(turn)).collect()
 }
@@ -1104,7 +1541,9 @@ fn list_summary(store: &Store) -> Vec<Value> {
 async fn current(root: &str, json_output: bool) -> Result<()> {
     let _lock = lock_file_wait(root, 1000)?;
     let mut store = load(root)?;
-    let mut changed = finalize_orphans(root, &mut store).await?;
+    let mut changed = recover_admission(&mut store);
+    changed |= apply_capture_failure(root, &mut store);
+    changed |= finalize_orphans(root, &mut store).await?;
     changed |= finalize_stale(&mut store);
     if changed {
         save_store(root, &store)?;
@@ -1112,12 +1551,20 @@ async fn current(root: &str, json_output: bool) -> Result<()> {
     let latest = store.iterations.iter().max_by_key(|turn| turn.started_at);
     let active = active(&store);
     if json_output {
+        let target = super::feedback::assigned_target(root)?;
         println!(
             "{}",
             json!({
                 "version": 1,
                 "worktree": root,
-                "assigned": super::feedback::assigned_target(root)?,
+                "assigned": target,
+                "pending_message": super::feedback::pending_message(root),
+                "last_message": store.iterations.iter().rev().find_map(|turn| {
+                    if turn.status != "completed" || !assigned(&turn.harness, &turn.session, target.as_ref()?) { return None; }
+                    turn.assistant_message.as_ref().map(|body| json!({
+                        "host":turn.harness,"session":turn.session,"body":body,"turn":turn.id
+                    }))
+                }),
                 "last_ignored": read_diagnostic(root),
                 "current": active.map(view),
                 "latest": latest.map(view),
@@ -1156,6 +1603,15 @@ async fn current(root: &str, json_output: bool) -> Result<()> {
             }
         }
     }
+    if latest.is_some()
+        && let Some(diagnostic) = read_diagnostic(root)
+        && diagnostic.reason == "capture-incomplete"
+    {
+        println!(
+            "Incomplete: {} capture for {} could not acquire the worktree lock.",
+            diagnostic.event, diagnostic.session
+        );
+    }
     if let Some(turn) = active {
         println!("Running: {} (started {})", turn.id, turn.started_at);
     }
@@ -1165,7 +1621,9 @@ async fn current(root: &str, json_output: bool) -> Result<()> {
 async fn list(root: &str, json_output: bool) -> Result<()> {
     let _lock = lock_file_wait(root, 1000)?;
     let mut store = load(root)?;
-    let mut changed = finalize_orphans(root, &mut store).await?;
+    let mut changed = recover_admission(&mut store);
+    changed |= apply_capture_failure(root, &mut store);
+    changed |= finalize_orphans(root, &mut store).await?;
     changed |= finalize_stale(&mut store);
     if changed {
         save_store(root, &store)?;
@@ -1177,6 +1635,7 @@ async fn list(root: &str, json_output: bool) -> Result<()> {
                 "version": 1,
                 "worktree": root,
                 "limit": retention_limit(),
+                "last_ignored": read_diagnostic(root),
                 "iterations": list_summary(&store),
             })
         );
@@ -1228,6 +1687,30 @@ async fn reference(root: &str, id: &str, referenced: bool) -> Result<()> {
     Ok(())
 }
 
+/// Validate and pin a note's actual saved iteration while holding off retention
+/// and recapture. The caller keeps this guard through excerpt validation/save.
+/// Persist the pin first: a failed draft write may over-retain, never lose data.
+pub(crate) fn reference_note(root: &str, id: &str, patches: &[&str]) -> Result<File> {
+    let lock = lock_file(root)?;
+    let mut store = load(root)?;
+    let turn = store
+        .iterations
+        .iter_mut()
+        .find(|turn| turn.id == id)
+        .context("Unknown Last Turn iteration")?;
+    let patch = turn
+        .patch
+        .as_deref()
+        .context("This iteration has no patch")?;
+    ensure!(
+        Path::new(patch).is_file() && !patches.is_empty() && patches.iter().all(|p| *p == patch),
+        "Last Turn note must use the iteration's saved patch"
+    );
+    turn.referenced = true;
+    save_store(root, &store)?;
+    Ok(lock)
+}
+
 async fn dispatch(root: &str, args: &[OsString]) -> Result<()> {
     match args.first().and_then(|arg| arg.to_str()) {
         Some("hook") if args.len() == 2 => {
@@ -1240,6 +1723,14 @@ async fn dispatch(root: &str, args: &[OsString]) -> Result<()> {
         }
         Some("current") => current(root, args.iter().any(|arg| arg == "--json")).await,
         Some("list" | "ls") => list(root, args.iter().any(|arg| arg == "--json")).await,
+        Some("compare") if args.len() == 3 => {
+            compare::run(
+                root,
+                args[1].to_str().context("Invalid older snapshot")?,
+                args[2].to_str().context("Invalid newer snapshot")?,
+            )
+            .await
+        }
         Some("patch") if args.len() == 2 => {
             patch(root, args[1].to_str().context("Invalid iteration id")?).await
         }
@@ -1260,7 +1751,7 @@ async fn dispatch(root: &str, args: &[OsString]) -> Result<()> {
             .await
         }
         _ => bail!(
-            "Usage: tessera-review turn current|list|patch ID|reference ID|unreference ID|hook HARNESS"
+            "Usage: tessera-review turn current|list|compare OLD NEW|patch ID|reference ID|unreference ID|hook HARNESS"
         ),
     }
 }
@@ -1295,8 +1786,9 @@ mod tests {
             version: 1,
             worktree: worktree.to_str().unwrap().into(),
             iterations: Vec::new(),
+            admission: None,
         };
-        let folder = patch_dir(store.worktree.as_str()).unwrap();
+        let folder = root.path().join("patches");
         fs::create_dir_all(&folder).unwrap();
         for index in 0..4 {
             let patch = folder.join(format!("{index}.patch"));
@@ -1306,6 +1798,7 @@ mod tests {
                 harness: "codex".into(),
                 session: "s".into(),
                 turn_id: None,
+                turn_ids: Vec::new(),
                 status: "completed".into(),
                 started_at: index,
                 stopped_at: None,
@@ -1317,6 +1810,7 @@ mod tests {
                 error: None,
                 boundary: "unverified".into(),
                 referenced: index == 0,
+                assistant_message: None,
             });
         }
         let removed = prune_with_limit(&mut store, 2).unwrap();
@@ -1328,6 +1822,72 @@ mod tests {
         assert_eq!(store.iterations.len(), 3);
         assert!(!folder.join("1.patch").exists());
         assert!(folder.join("2.patch").exists());
+    }
+
+    #[test]
+    fn abandoned_steering_keeps_the_first_baseline_and_recovers_once() {
+        let mut store: Store = serde_json::from_value(json!({
+            "version": 1, "worktree": "/fixture",
+            "iterations": [{
+                "id": "first-iteration", "harness": "codex", "session": "session",
+                "turn_id": "A", "turn_ids": ["A"], "status": "running",
+                "started_at": 10, "before_tree": "original-baseline",
+            }],
+            "admission": {
+                "harness": "codex", "session": "session", "turn_id": "B",
+                "started_at": 20,
+            },
+        }))
+        .unwrap();
+        assert!(recover_admission(&mut store));
+        assert!(!recover_admission(&mut store));
+        assert_eq!(store.iterations.len(), 1);
+        let turn = &store.iterations[0];
+        assert_eq!(turn.id, "first-iteration");
+        assert_eq!(turn.before_tree.as_deref(), Some("original-baseline"));
+        assert_eq!(turn.turn_ids, ["A", "B"]);
+        assert_eq!(turn.status, "incomplete");
+        assert!(store.admission.is_none());
+    }
+
+    #[test]
+    fn diagnostic_identity_follows_terminal_rules_and_legacy_provenance() {
+        let turn: Turn = serde_json::from_value(json!({
+            "id": "iteration", "harness": "codex", "session": "session",
+            "turn_id": "B", "status": "running", "started_at": 10,
+        }))
+        .unwrap();
+        let legacy: Diagnostic = serde_json::from_value(json!({
+            "version": 1, "worktree": "/fixture", "event": "idle",
+            "session": "session", "assigned": {"host": "codex", "session": "session"},
+            "reason": "capture-incomplete", "at": 20,
+        }))
+        .unwrap();
+        // Absent fields remain readable, with conservative session scope.
+        assert!(diagnostic_matches_turn(&legacy, &turn));
+        for event in ["idle", "stop", "interrupt", "end", "error", "failed"] {
+            let mut failure = legacy.clone();
+            failure.event = event.into();
+            failure.harness = Some("codex".into());
+            failure.turn_id = Some("A".into());
+            assert!(!diagnostic_matches_turn(&failure, &turn), "{event}");
+            failure.turn_id = Some("B".into());
+            assert!(diagnostic_matches_turn(&failure, &turn), "{event}");
+            failure.harness = Some("opencode".into());
+            assert!(!diagnostic_matches_turn(&failure, &turn), "{event}");
+        }
+        let mut steering = legacy.clone();
+        steering.event = "prompt".into();
+        steering.turn_id = Some("C".into());
+        assert!(diagnostic_matches_turn(&steering, &turn));
+        steering.at = 9;
+        assert!(!diagnostic_matches_turn(&steering, &turn));
+        let mut unbound = legacy.clone();
+        unbound.assigned = None;
+        assert!(!diagnostic_matches_turn(&unbound, &turn));
+        let mut foreign = legacy;
+        foreign.assigned.as_mut().unwrap().session = "other".into();
+        assert!(!diagnostic_matches_turn(&foreign, &turn));
     }
 
     #[test]

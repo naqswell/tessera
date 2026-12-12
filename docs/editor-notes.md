@@ -95,6 +95,12 @@ unavailable**; neither state moves the note silently to different code.
 Historical commit anchors stay readable as long as the commit is reachable; a
 missing object is reported rather than substituted.
 
+Saving a Last Turn note through the CLI also validates that its iteration and
+patch belong together and marks that iteration referenced before validating
+and saving the draft. Retention cannot remove its patch during the save. If a
+later validation or disk write fails, the iteration may remain referenced;
+preserving the reviewed context takes precedence over reclaiming it.
+
 Neovim and Plannotator drafts are independent. Submitted editor notes share the
 task's native Inbox history and recipient; browser drafts are not synchronized.
 
@@ -105,9 +111,10 @@ Editor drafts, batch intent and receipts live outside repositories under
 `drafts/` and `receipts/`. Removal must preserve native history and
 credentials. There is no task database in Tessera.
 
-This stage does not implement Last Turn iteration capture. It also does not
-claim exactly-once processing, rendered phone success without a real device
-check, or that every native connection supports the same busy-delivery timing.
+Iteration capture belongs to the separate [Last Turn](last-turn.md) module.
+Editor notes do not infer a completed iteration. They also do not claim
+exactly-once processing, rendered phone success without a real device check,
+or that every native connection supports the same busy-delivery timing.
 
 ## Commands and checks
 

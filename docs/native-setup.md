@@ -52,7 +52,7 @@ An agent's shell sandbox must permit Plannotator to write its effective native d
 
 Update one selected native component explicitly, rerun version checks and the relevant native workflow, then update the tested baseline only with evidence. Do not silently update agents or Plannotator during diagnostics. Native auto-update is opt-in in the tested Plannotator release; respect the user's chosen setting.
 
-To remove this module, remove its diagnostic binary and repository checkout. It owns no service, data directory, native history or credential store. Restore prompt keys from the saved backup if the preset was applied. Remove a native MCP entry/plugin only if it was created by this setup and removal is requested; retain pre-existing connections and native history.
+To remove this module, first remove only its owned `pln` and `tessera-review` links and any no-longer-needed marked shell blocks, following [installation removal](installation.md#remove); remove optional Rex setup separately before deleting the checkout. Preserve shell backups and unrelated settings. Tessera has no service or credential store, but it does retain bindings, feedback receipts, editor drafts and Last Turn history under `${XDG_STATE_HOME:-$HOME/.local/state}/tessera/review`; command removal must preserve that state. Native data/history remains separately owned. Restore only selected prompt keys from the saved backup if the preset was applied. Remove a native MCP entry/plugin only if it was created by this setup and removal is requested; retain pre-existing connections and native history.
 
 ## Browser on the Rex client
 

@@ -1,0 +1,159 @@
+*tessera-review.txt*  Optional standalone review presentation for Neovim
+
+SETUP                                               *tessera-review-setup*
+
+Add this package's nvim/ directory to 'runtimepath', then explicitly configure:
+>
+  require('tessera_review').setup({
+    notes = true,       -- defaults false
+    last_turn = true,   -- defaults false
+  })
+<
+Neovim 0.11+ is required. Diffview and a Tessera host are optional.
+Setup does not run a process, open a browser, install a hook or configure auth.
+Install the native runtime separately. Unsupported capabilities fail closed.
+Setup resolves canonical absolute wrapper/runtime paths once. Every wrapper call
+uses that pinned runtime, including help and capability negotiation.
+Re-run setup after replacing the runtime or changing executable selection.
+
+Only help advertising the exact "Tessera wrapper protocol: 1" line and
+"--capabilities --json" permits the non-launching capability probe. Legacy and
+unknown help never receives a guessed subcommand. The response must identify
+schema_version 1, product tessera-review, wrapper_protocol 1 and the same
+canonical runtime_executable. Individual protocol keys must be numeric 1.
+Missing, malformed and unknown protocols are unsupported; no fallback sends.
+
+COMMANDS                                            *tessera-review-commands*
+
+:Review                 Choose comparison against the captured source worktree.
+:BrowserReview          Review captured source comparison (plain files: working).
+:ReviewUnpushed         Resolve upstream merge base; no silent range fallback.
+:BrowserReviewResult    Read native output, including saved receipt information.
+:ReviewAgent            Explicitly select recipient or Inspect only.
+:ReviewInbox [ID]        Explicitly open native Inbox.
+:[range]ReviewNote      Compose a local draft with an immutable source snapshot.
+:ReviewNotes            Read drafts, Code changed state, recipient and pending.
+:ReviewSend             Open drafts for explicit selection/confirmation.
+:LastTurn               Read current/latest native iteration, if enabled.
+:LastTurnHistory        Explicitly select a saved iteration.
+:ReviewCapabilities     Explicitly cache this source worktree and probe the
+                        pinned runtime. Registry refresh never runs this.
+
+READER                                              *tessera-review-reader*
+
+g? opens all reader actions. Standalone chrome is a normal split above content;
+Tab traverses content/chrome. Enter on chrome opens actions; Escape returns to
+content. q closes the reader. Text keeps native selection and scrolling.
+No host navigation or global key bindings are installed.
+
+Notes use Rust's note add/update/list/send and exact saved receipt retry.
+Save never sends. Editing text never rewrites revision, side, range or excerpt.
+Pending delivery is not successful processing. Runtime diagnostics and native
+output remain authoritative. Drafts and browser annotations are independent.
+Send requires note_send_expected_recipient and passes the confirmed host/session
+plus explicit draft IDs. Discard requires note_discard_expected_batch and passes
+the confirmed batch and receipt. Rust checks these expectations atomically.
+A conflict refreshes the sheet and requires NEW confirmation, never automatic
+resend/discard. Explicit IDs freeze membership, not concurrently edited text.
+Receipt retry requires receipt_retry and names the exact saved receipt.
+
+Diffview root and comparison are captured from the displayed view before any
+async work. Historical commit pairs stay exact static patches. Unsupported
+comparisons/scratch sources are rejected rather than guessed as cwd/working.
+ReviewAgent displays the full worktree path and invalidates delayed replies
+and selections if the source window, buffer, cwd or comparison changes.
+
+Last Turn displays native status and boundary, including Failed, Interrupted
+and Incomplete. Polling reads status only while a reader is open. A newer
+iteration shows New changes; opening it is explicit. Saved patch line numbers
+are not shifted by UI headers. Notes retain their saved iteration.
+Current assignment and ignored-event diagnostics appear as virtual display
+rows alongside the retained patch; Capture warning stays in the winbar.
+The Diagnostics action shows full details. A newer session mismatch never
+replaces an older patch or upgrades its saved status.
+
+CONFIGURATION                                       *tessera-review-options*
+
+notes, last_turn        Independently enable capability modules.
+pln                     Explicit wrapper executable, default "pln".
+runtime                 Explicit runtime, default TESSERA_REVIEW_RUNTIME or
+                        "tessera-review"; passed to the wrapper's environment.
+source.snapshot         Optional function returning a copied source identity:
+                        root, tab, win, buf, revisions, title.
+source.cached_snapshot  Optional pure function(issued_context) returning cached
+                        domain metadata only: root, revisions, title and
+                        diff_context/unsupported reasons. Never probe a
+                        project, run a process or read current focus here.
+source.anchor           Optional function(snapshot, range) returning an exact
+                        captured anchor, or nil,error for unsupported sources.
+presentation.attach_panel
+                        Optional approved panel-chrome version 1 function.
+                        No generic host registry is implemented here.
+
+HOST REGISTRATION                                   *tessera-review-host*
+
+The plugin consumes the approved AgentLayout.register_module version 1 API.
+It registers once when a supported host is already present or on User
+TesseraHostReady (version 1). Teardown permanently disposes that handle and
+invalidates callbacks. No host Lua file is imported and no registry is added.
+
+Refresh uses cached configuration/capabilities and loaded view metadata only.
+Browser none omits browser entries; notes and Last Turn remain independent.
+Unselected capabilities are omitted. Selected but unavailable capabilities
+remain disabled with a reason. Use :ReviewCapabilities explicitly when a
+worktree/runtime is not yet cached; re-run setup to change cached selections.
+
+Issued contexts retain their opaque identity. Dispatch validates that original
+object and frozen Review view metadata, then passes frozen source/selection to
+snapshot and compose. Files-return origin is never a domain-source fallback.
+Returning to an exact retained reader performs no fetch. Ambiguous retained
+readers require an explicit choice.
+
+Late host readiness reconciles existing readers only at a safe foreground
+content-focus boundary. Hidden readers, focused standalone chrome, active menus
+and pressed input defer handoff. Standalone chrome is removed before attachment;
+ownership commits only after the first update succeeds. Refusal or initial
+update failure restores standalone chrome and the saved view without refetch.
+Repeated readiness does not create a second owner. A legacy global exposing
+only attach_panel does not advertise the new transactional readiness contract.
+
+The adapter is a separate milestone from the five review fixes. Contract-fixture
+checks and isolated actual-host registry/context/chrome composition pass.
+Independent adapter review and attached-UI composition remain separate gates.
+The reader interaction/attachment Store slice uses the explicitly selected
+Tessera UI Core API 1. Its independent migration review is pending.
+
+READER CORE DEPENDENCY                               *tessera-review-ui-core*
+
+Select one compatible tessera-ui-core checkout in runtimepath before setup.
+No core is installed, cloned, inferred from a host, or bundled as a fallback.
+Missing/incompatible API disables reader-dependent contributions before work.
+BrowserReview is also gated because it uses empty-state/result readers.
+ReviewAgent, ReviewInbox and explicit capability diagnostics are independent.
+Reload setup after changing the dependency selection.
+
+One bounded Store per reader owns presentation revision, menu/press identity,
+action request and attachment result. Native buffers, text, cursor, source
+contexts, callbacks, patches and handles remain in resource adapters.
+Messages commit synchronously; outward action Labels are one-time requests,
+not success receipts. Native transfer is synchronous with rollback; ownership
+is published only after the transaction. UI disposal invalidates callbacks,
+without cancelling submitted native sends or deleting Rust-owned receipts.
+
+Browser selection: TESSERA_NVIM_REVIEW first, then the first line of
+$XDG_CONFIG_HOME/tessera/nvim-review. Missing/invalid means none.
+Changing browser selection never deletes drafts or disables notes/Last Turn.
+
+LIFECYCLE                                           *tessera-review-teardown*
+>
+  require('tessera_review').teardown()
+<
+Invalidates callbacks, stops owned status timers, detaches chrome, closes owned
+readers and removes owned commands. Existing user commands are preserved.
+It does not delete persisted state, kill native reviews, or replay sends.
+
+These review fixes are awaiting independent re-review and coordinated cutover.
+It does not certify browser rendering, provider delivery, mobile/reconnect
+behavior, or native versions beyond the negotiated protocol contract.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

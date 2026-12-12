@@ -22,7 +22,24 @@ These requirements were agreed during the design interview on 2026-12-08. Agreem
 - Initial verified platform: macOS on the user's two machines. Keep OS-specific behavior separate; Linux support must be validated separately.
 - Pin tested compatible dependency versions. Disable automatic updates by default.
 
-## Task ownership
+## Optional editor plugin
+
+- Tessera Review's Neovim integration is independently installable and usable
+  without the Tessera host. Installing the plugin does not install the runtime,
+  and installing the runtime does not install the plugin.
+- Jira and Review consume one shared host registration and panel contract.
+  Navigation, fixed actions, active state and desktop/mobile layout belong to
+  the host; module domain logic does not.
+- Without an installed and enabled plugin, its contributions are absent.
+  Browser review, editor notes and Last Turn remain independently selected.
+- Prefer Rust for domain rules, protocol validation, persistence and concurrency.
+  Use Lua for native editor UI and event integration without duplicating runtime
+  state machines.
+- Preserve existing commands, configuration and saved state during extraction.
+  Host cutover requires independent review of the plugin, runtime changes and
+  host integration, followed by isolated combined tests.
+
+## Task ownership rules
 
 - Recommend one task per worktree, with a task branch and retained review history.
 - Support concurrent tasks and reviews on both machines.

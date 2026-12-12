@@ -4,6 +4,23 @@ The supported installation target is macOS with zsh. Keep each checkout in a per
 
 ## Choose the components
 
+### Optional Neovim plugin transition
+
+The recipes below describe the existing CLI/editor composition. They do not
+yet install the new independently packaged Review Neovim plugin or its explicit
+UI Core dependency. Do not infer that `--with-review` has already completed
+the plugin cutover.
+
+The new plugin and core have separate source-loading instructions in
+[the plugin guide](review-plugin.md). The plugin's reader MVI implementation
+has passed independent review; final pointer acceptance and coordinated removal
+of duplicate host command/UI ownership remain cutover gates.
+
+Keep runtime, plugin and core selections explicit. Preserve the existing
+browser preference, user-owned commands, drafts, receipts and Last Turn state.
+Neither a plugin dependency nor a source update authorizes installing another
+module or launching a browser/provider during verification.
+
 | Choice | Command from that checkout | Requirements |
 | --- | --- | --- |
 | Editor only | sh scripts/install.sh | Homebrew, Xcode Command Line Tools and internet access |
@@ -18,14 +35,14 @@ A manual review needs no agent login. Select Codex or OpenCode and its official 
 Editor:
 
 ```sh
-git clone https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
+git clone -b mobile-ide https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
 sh "$HOME/tessera-nvim/scripts/install.sh"
 ```
 
 Review:
 
 ```sh
-git clone https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
+git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
 sh "$HOME/tessera-review/scripts/install.sh"
 ```
 
@@ -38,8 +55,8 @@ Installing Review does not change an existing editor configuration. Installing t
 After completing the editor prerequisites:
 
 ```sh
-git clone https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
-git clone https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
+git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
+git clone -b mobile-ide https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
 sh "$HOME/tessera-nvim/scripts/install.sh" --with-review "$HOME/tessera-review"
 ```
 
@@ -56,13 +73,6 @@ This configures both selected components: Review's native Rex browser handler an
 The combined command runs independent installers in sequence. If editor setup fails after Review succeeds, Review remains installed; fix the reported cause and rerun. There is no cross-module rollback or shared state manager. A changed editor selection is backed up and saved only after its startup check passes. Neither module overwrites an unrelated command/configuration silently.
 
 ## Verify and start using the tools
-
-For an editor-only check, open a worktree with a saved change to a tracked
-file and compare **Changes** with `git diff`. For the CLI, open a new zsh
-terminal and run `pln --help`. To try a local comment with both components,
-select a saved line in Tessera Neovim, choose **Add note → Save draft** and
-open **Drafts**. You can stop there without connecting an agent. See
-[editor notes](editor-notes.md) for selection and confirmed sending.
 
 Open a new zsh terminal after setup, and restart an existing Neovim. Existing agents retain their previous environment until explicitly restarted/resumed. To load settings in the current zsh instead, source your own startup file once:
 

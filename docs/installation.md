@@ -14,6 +14,22 @@ sh scripts/install.sh --with-rex
 
 This small setup script installs a missing Plannotator through its official v0.29.26 binary-only installer, builds and links tessera-review, links pln and adds ~/.local/bin to zsh PATH. With Python 3 it merges updateCheck: false only if absent in the native config, using plannotator data-dir and retaining other keys, permissions and an existing-file backup. Explicit values are preserved and the native web switch remains available. Existing native installations are preserved; no per-agent hooks/plugins are installed. Keep the checkout for the command symlink. A fresh zsh terminal should resolve both plannotator and pln; an existing shell must source its startup file once. See [manual review](manual-review.md) for commands, conflicts, updating and removal. For selected agent delivery, connect the native harness and run pln agent in the task worktree (or choose it on first Review in Neovim). Rust runs the foreground final-feedback adapter; it adds no service or agent launcher. Source installation requires Rust/rustup, or an explicitly selected compatible TESSERA_REVIEW_RUNTIME executable. The remaining sections describe prerequisites and optional components.
 
+Relative `TESSERA_REVIEW_RUNTIME` paths are resolved from the invoking directory and stored as absolute link targets. Rerunning after `cargo clean` rebuilds the owned runtime target without replacing its existing link. Unrelated commands and links are refused.
+
+The installer accepts an existing complete PATH block without changing it, including in a symlink-managed `.zshenv`. For dotfile-managed settings, add this exact block to the managed source yourself, then rerun:
+
+```sh
+# Tessera Review: user commands
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+```
+
+A partial, edited or duplicate marked block is refused before building or installing dependencies; inspect and repair it first. Setup never writes through a symlink-managed shell file. A regular startup file receives a backup at `.zshenv.tessera-review.bak` before the first append; existing backups are preserved.
+
+This managed-shell route applies to Review's PATH setup only. `--with-rex` still refuses a symlink-managed shell file, even when that PATH block is complete. For managed dotfiles, install Review without `--with-rex` and configure the documented Rex browser environment manually in the managed source.
+
 ## Prerequisites
 
 | Component | Required for | Tested baseline |
@@ -84,7 +100,7 @@ python3 scripts/rex-browser.py status
 
 Removal deletes only the exact managed block and an unchanged alias created by this installer. Pre-existing aliases, unrelated shell settings and backups remain. If either managed artifact changed, removal refuses so the user's changes can be inspected first. Already running shells/agents retain inherited BROWSER; open a new terminal after removal.
 
-Before removing Review while keeping Neovim, disable its browser integration with the editor installer --browser-review none. Remove only the pln link that points to this checkout and its marked PATH block as described in [manual review removal](manual-review.md). Keep the checkout until all owned links are removed. The optional diagnostic binary can be removed separately. Restore only the optional prompt keys you previously changed. Remove a native MCP/plugin connection only when created for this installation and selected for removal. Native review history, credentials and other tool installations remain untouched.
+Before removing Review while keeping Neovim, disable its browser integration with the editor installer --browser-review none. Inspect and remove only its `~/.local/bin/pln` and `~/.local/bin/tessera-review` symlinks, including an owned dangling runtime link, and its PATH block if no longer needed; follow [manual review removal](manual-review.md). A selected external runtime remains independently owned. Keep the checkout until its links are removed. Restore only the optional prompt keys you previously changed, and inspect the native `updateCheck` choice separately rather than restoring a full config backup over later edits. Remove a native MCP/plugin connection only when created for this installation and selected for removal. Preserve XDG bindings, receipts, editor drafts and Last Turn history, native review history, credentials and other tool installations.
 
 ## Agent-assisted installation
 

@@ -22,6 +22,7 @@ class Feedback(unittest.TestCase):
         self.rows = [{'project': {'root': str(self.repo), 'name': 'test'},
                       'sessions': [{'host': 'codex', 'session': 'explicit-session'}]}]
         self.messages = {}; self.posts = []; self.lose_response = False
+        self.on_post = None; self.callback_error = None
         owner = self
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -37,6 +38,12 @@ class Feedback(unittest.TestCase):
                 value = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 if value.get('serverSession') != 'nonce': self.send_error(409); return
                 owner.posts.append(value)
+                if owner.on_post:
+                    try:
+                        owner.on_post()
+                    except Exception as error:
+                        owner.callback_error = error
+                        self.send_error(500); return
                 result = owner.messages.setdefault(value['idempotency_key'],
                     {'reply': {'to': value['to'], 'thread_id': 'msg_test_one'}} if self.path.endswith('/reply')
                     else {'thread_id': 'msg_test_one', 'message': {'to': value['to']}})
@@ -58,8 +65,9 @@ class Feedback(unittest.TestCase):
         # Exercise the installed symlink, not only direct checkout execution.
         link = self.base / 'bin/pln'; link.parent.mkdir(); link.symlink_to(ROOT / 'bin/pln'); self.pln = str(link)
 
-    def call(self, *args):
-        return subprocess.run([self.pln, *args], cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+    def call(self, *args, data=None):
+        return subprocess.run([self.pln, *args], cwd=self.repo, env=self.env, input=data,
+                              capture_output=True, text=True, timeout=20)
 
     def bind(self):
         result = self.call('agent', 'codex', 'explicit-session')
@@ -79,6 +87,42 @@ class Feedback(unittest.TestCase):
                     self.assertEqual(self.posts[-1]['to'], {'host': 'codex', 'session': 'explicit-session'})
                     self.assertIn(message, self.posts[-1].get('body', self.posts[-1].get('words', '')))
                     self.assertEqual(json.loads(result.stdout)['tessera']['status'], 'accepted')
+
+    def test_delivery_callback_can_capture_idless_turn_without_lock_inversion(self):
+        self.rows[0]['sessions'][0]['host'] = 'opencode'
+        bound = self.call('agent', '--bind', 'opencode', 'explicit-session')
+        self.assertEqual(bound.returncode, 0, bound.stderr)
+        self.env['TESSERA_LAST_TURN_GRACE_MS'] = '0'
+        (self.repo / 'file.txt').write_text('before delivery\n')
+        def callback():
+            for args in [['--clear'], ['--bind', 'opencode', 'replacement'],
+                         ['opencode', 'explicit-session']]:
+                # Includes connected-session assignment, not only --bind.
+                denied = self.call('agent', *args)
+                self.assertNotEqual(denied.returncode, 0)
+            for event in ['prompt', 'idle']:
+                result = self.call('turn', 'hook', 'opencode', data=json.dumps({
+                    'cwd': str(self.repo), 'session_id': 'explicit-session', 'event': event,
+                }))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if event == 'prompt':
+                    (self.repo / 'file.txt').write_text('during delivery callback\n')
+            for command in ['current', 'list']:
+                result = self.call('turn', command, '--json')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                state = json.loads(result.stdout)
+                self.assertEqual(state['iterations'][0]['status'], 'completed')
+        self.on_post = callback
+        result = self.call('staged')
+        self.assertIsNone(self.callback_error, repr(self.callback_error))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['tessera']['status'], 'accepted')
+        state = json.loads(self.call('turn', 'current', '--json').stdout)
+        self.assertEqual(state['count'], 1)
+        self.assertIn('+during delivery callback', Path(state['latest']['patch']).read_text())
+        binding = next((self.base / 'state/tessera/review/bindings').glob('*.json'))
+        self.assertNotIn('pending_receipt', json.loads(binding.read_text()))
+        self.assertEqual(json.loads(binding.read_text())['to']['session'], 'explicit-session')
 
     def test_no_binding_and_ambiguous_target_remain_local_and_native_args_survive(self):
         result = self.call('staged')

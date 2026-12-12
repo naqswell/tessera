@@ -18,6 +18,7 @@ use tokio::process::Command;
 
 const MAX_TEXT: usize = 32 * 1024;
 const MAX_EXCERPT: usize = 64 * 1024;
+mod checks;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -71,6 +72,8 @@ struct Draft {
     receipt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sent_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    followup_of: Option<String>,
 }
 
 fn selected_default() -> bool {
@@ -370,6 +373,14 @@ async fn current_excerpt(root: &str, draft: &Draft) -> Result<Option<String>> {
 }
 
 fn reconcile(root: &str, store: &mut Store) -> Result<()> {
+    let assignment = super::feedback::AssignmentGuard::acquire(root)?;
+    reconcile_locked(store, &assignment)
+}
+
+fn reconcile_locked(
+    store: &mut Store,
+    assignment: &super::feedback::AssignmentGuard<'_>,
+) -> Result<()> {
     for draft in &mut store.comments {
         if draft.status != "sending" {
             continue;
@@ -390,9 +401,13 @@ fn reconcile(root: &str, store: &mut Store) -> Result<()> {
         {
             draft.status = "sent".into();
             draft.sent_at = Some(now());
-            let _ = super::feedback::clear_pending_receipt(root, Path::new(receipt));
+            assignment.clear(Path::new(receipt))?;
         }
     }
+    // A discarded or interrupted reminder must never become a new draft.
+    store
+        .comments
+        .retain(|d| d.followup_of.is_none() || d.status != "draft");
     Ok(())
 }
 
@@ -547,8 +562,30 @@ async fn add(root: &str) -> Result<()> {
         batch: None,
         receipt: None,
         sent_at: None,
+        followup_of: None,
     };
     validate_anchor(&draft.anchor)?;
+    let _iteration = if draft.revision.kind == "last-turn" {
+        let id = draft
+            .revision
+            .iteration
+            .as_deref()
+            .context("A Last Turn note needs an iteration id")?;
+        let mut patches = Vec::new();
+        for side in [draft.revision.left.as_ref(), draft.revision.right.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            ensure!(
+                side.source == "patch",
+                "Last Turn notes require patch sides"
+            );
+            patches.push(side.patch.as_deref().context("Patch side is missing")?);
+        }
+        Some(super::turn::reference_note(root, id, &patches)?)
+    } else {
+        None
+    };
     let current = current_excerpt(root, &draft)
         .await?
         .context("The reviewed code is no longer available at that range")?;
@@ -693,12 +730,42 @@ fn batch_body(root: &str, drafts: &[Draft]) -> String {
     body
 }
 
-async fn send(root: &str, native: &OsStr) -> Result<()> {
-    let input: SendInput = read_optional_json()?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confirmation {
+    token: String,
+}
+
+enum Delivery {
+    Drafts(SendInput),
+    Preview,
+    Followup(Confirmation),
+}
+
+async fn send(
+    root: &str,
+    native: &OsStr,
+    expected: Option<super::feedback::Target>,
+    mode: Delivery,
+) -> Result<()> {
     let _lock = lock_file(root)?;
+    let assignment = super::feedback::AssignmentGuard::acquire(root)?;
+    let target = assignment.target()?;
+    if let Some(expected) = &expected
+        && target.as_ref() != Some(expected)
+    {
+        println!(
+            "{}",
+            json!({"version":1,"status":"conflict","code":"recipient_changed",
+            "expected_recipient":expected,"actual_recipient":target})
+        );
+        bail!("The confirmed recipient changed; nothing sent");
+    }
     let mut store = load(root)?;
-    reconcile(root, &mut store)?;
-    save_store(root, &store)?;
+    reconcile_locked(&mut store, &assignment)?;
+    if matches!(mode, Delivery::Drafts(_)) {
+        save_store(root, &store)?;
+    }
     if !pending(&store).is_empty() {
         let rows = pending(&store);
         println!(
@@ -713,7 +780,7 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
         );
         return Ok(());
     }
-    if let Some(receipt) = super::feedback::pending_receipt(root)? {
+    if let Some(receipt) = assignment.pending()? {
         println!(
             "{}",
             json!({
@@ -724,8 +791,8 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
         );
         return Ok(());
     }
-    let mut selected: Vec<Draft> = match &input.ids {
-        Some(ids) => {
+    let mut selected: Vec<Draft> = match &mode {
+        Delivery::Drafts(SendInput { ids: Some(ids) }) => {
             let mut rows = Vec::new();
             let mut seen = std::collections::HashSet::new();
             for id in ids {
@@ -743,20 +810,49 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
             }
             rows
         }
-        None => store
+        Delivery::Drafts(SendInput { ids: None }) => store
             .comments
             .iter()
             .filter(|draft| draft.status == "draft" && draft.selected)
             .cloned()
             .collect(),
+        _ => {
+            let target = target.as_ref().context("Assign an agent in Drafts first")?;
+            let (mut rows, tokens) = checks::unresolved(root, &store)?;
+            ensure!(!rows.is_empty(), "No comments marked Still open");
+            let body = batch_body(root, &rows);
+            let token = hash(&serde_json::to_string(&(root, target, &body, tokens))?);
+            if let Delivery::Followup(confirm) = mode {
+                ensure!(confirm.token == token, "Review changed. Preview again.");
+            } else {
+                println!(
+                    "{}",
+                    json!({"version":1,"worktree":root,"recipient":target,
+                    "body":body,"token":token,"count":rows.len()})
+                );
+                return Ok(());
+            }
+            for d in &mut rows {
+                d.followup_of = Some(d.id.clone());
+                d.id = uuid::Uuid::new_v4().to_string();
+                d.sent_at = None;
+                d.batch = None;
+                d.receipt = None;
+                d.status = "draft".into();
+                store.comments.push(d.clone());
+            }
+            rows
+        }
     };
-    selected.sort_by(|a, b| {
-        a.anchor
-            .path
-            .cmp(&b.anchor.path)
-            .then(a.anchor.line_start.cmp(&b.anchor.line_start))
-            .then(a.created_at.cmp(&b.created_at))
-    });
+    if selected.first().is_some_and(|d| d.followup_of.is_none()) {
+        selected.sort_by(|a, b| {
+            a.anchor
+                .path
+                .cmp(&b.anchor.path)
+                .then(a.anchor.line_start.cmp(&b.anchor.line_start))
+                .then(a.created_at.cmp(&b.created_at))
+        });
+    }
     if selected.is_empty() {
         println!(
             "{}",
@@ -764,8 +860,7 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
         );
         return Ok(());
     }
-    let target = super::feedback::assigned_target(root)?
-        .context("No agent is assigned to this worktree; select one first")?;
+    let target = target.context("No agent is assigned to this worktree; select one first")?;
     let batch = uuid::Uuid::new_v4().to_string();
     let receipt = super::feedback::state_dir()?
         .join("receipts")
@@ -800,6 +895,7 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
             "comments": &selected,
         }),
     )?;
+    drop(assignment);
     drop(_lock);
 
     let delivery = super::feedback::deliver_receipt(native, &receipt, root).await;
@@ -807,9 +903,9 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
     if let Ok(_lock) = lock_file(root)
         && let Ok(mut store) = load(root)
     {
-        let _ = reconcile(root, &mut store);
-        let _ = save_store(root, &store);
-        reconciled = true;
+        reconciled = reconcile(root, &mut store)
+            .and_then(|()| save_store(root, &store))
+            .is_ok();
     }
     match delivery {
         Ok(()) => {
@@ -843,14 +939,43 @@ async fn send(root: &str, native: &OsStr) -> Result<()> {
     }
 }
 
-async fn discard(root: &str) -> Result<()> {
+async fn discard(root: &str, expected: Option<(&str, &str)>) -> Result<()> {
     let _lock = lock_file(root)?;
+    let assignment = super::feedback::AssignmentGuard::acquire(root)?;
     let mut store = load(root)?;
-    reconcile(root, &mut store)?;
+    if let Some((batch, receipt)) = expected {
+        let members: Vec<_> = store
+            .comments
+            .iter()
+            .filter(|draft| draft.batch.as_deref() == Some(batch))
+            .collect();
+        let valid = !members.is_empty()
+            && members.iter().all(|draft| {
+                draft.status == "sending" && draft.receipt.as_deref() == Some(receipt)
+            })
+            && super::feedback::receipt_state(Path::new(receipt)).is_ok_and(|state| {
+                state.status == "unconfirmed"
+                    && state.worktree == root
+                    && state.decision["kind"] == "editor_notes"
+                    && state.decision["batch"] == batch
+            });
+        if !valid {
+            println!(
+                "{}",
+                json!({"version":1,"status":"conflict","code":"pending_batch_changed",
+                "expected_batch":batch,"expected_receipt":receipt})
+            );
+            bail!("The confirmed pending batch changed; nothing discarded");
+        }
+    } else {
+        reconcile_locked(&mut store, &assignment)?;
+    }
     let mut receipts = Vec::new();
     let mut count = 0;
     for draft in &mut store.comments {
-        if draft.status == "sending" {
+        if draft.status == "sending"
+            && expected.is_none_or(|(batch, _)| draft.batch.as_deref() == Some(batch))
+        {
             if let Some(receipt) = draft.receipt.take() {
                 receipts.push(receipt);
             }
@@ -867,17 +992,19 @@ async fn discard(root: &str) -> Result<()> {
         );
         return Ok(());
     }
-    save_store(root, &store)?;
-    drop(_lock);
     for receipt in receipts {
-        let _ = super::feedback::clear_pending_receipt(root, Path::new(&receipt));
+        assignment.clear(Path::new(&receipt))?;
     }
+    store
+        .comments
+        .retain(|d| d.followup_of.is_none() || d.status != "draft");
+    save_store(root, &store)?;
     println!(
         "{}",
         json!({
             "status": "discarded",
             "count": count,
-            "warning": "A native request that was accepted but not confirmed may already exist; a later send can duplicate it.",
+            "warning": "Local abandonment does not cancel a native request. An accepted but unconfirmed request may already exist; a later send can duplicate it.",
         })
     );
     Ok(())
@@ -908,8 +1035,7 @@ async fn retry(root: &str, native: &OsStr) -> Result<()> {
     if let Ok(_lock) = lock_file(root)
         && let Ok(mut store) = load(root)
     {
-        let _ = reconcile(root, &mut store);
-        let _ = save_store(root, &store);
+        let _ = reconcile(root, &mut store).and_then(|()| save_store(root, &store));
     }
     match delivery {
         Ok(()) => println!(
@@ -927,6 +1053,10 @@ async fn retry(root: &str, native: &OsStr) -> Result<()> {
 
 async fn dispatch(root: &str, native: &OsStr, args: &[OsString]) -> Result<()> {
     match args.first().and_then(|arg| arg.to_str()) {
+        Some("checks") if args.len() == 1 => checks::run(root, None, false),
+        Some("attention") if args.len() == 1 => checks::attention(root),
+        Some("decide") if args.len() == 1 => checks::run(root, Some(read_json()?), false),
+        Some("code") if args.len() == 1 => checks::run(root, Some(read_json()?), true),
         Some("list" | "notes" | "ls") => {
             let json_output = args.iter().any(|arg| arg == "--json");
             list(root, json_output).await
@@ -936,11 +1066,58 @@ async fn dispatch(root: &str, native: &OsStr, args: &[OsString]) -> Result<()> {
         Some("delete") if args.len() == 2 => {
             delete(root, args[1].to_str().context("Invalid note id")?).await
         }
-        Some("send") if args.len() == 1 => send(root, native).await,
+        Some("send") if args.len() == 1 => {
+            send(root, native, None, Delivery::Drafts(read_optional_json()?)).await
+        }
+        Some("preview-open") if args.len() == 1 => {
+            send(root, native, None, Delivery::Preview).await
+        }
+        Some(op @ ("send" | "resend-open"))
+            if args.len() == 4 && args[1] == "--expect-recipient" =>
+        {
+            let host = args[2].to_str().context("Invalid expected host")?;
+            let session = args[3].to_str().context("Invalid expected session")?;
+            ensure!(
+                !host.is_empty() && !session.is_empty(),
+                "Expected recipient must not be empty"
+            );
+            send(
+                root,
+                native,
+                Some(super::feedback::Target {
+                    host: host.into(),
+                    session: session.into(),
+                }),
+                if op == "resend-open" {
+                    Delivery::Followup(read_json()?)
+                } else {
+                    Delivery::Drafts(read_optional_json()?)
+                },
+            )
+            .await
+        }
         Some("retry") if args.len() == 1 => retry(root, native).await,
-        Some("discard") if args.len() == 1 => discard(root).await,
+        Some("discard") if args.len() == 1 => discard(root, None).await,
+        Some("discard") if args.len() == 5 => {
+            let pairs = args[1..].as_chunks::<2>().0;
+            let batch = pairs
+                .iter()
+                .find(|pair| pair[0] == "--expect-batch")
+                .and_then(|pair| pair[1].to_str())
+                .context("Expected --expect-batch BATCH")?;
+            let receipt = pairs
+                .iter()
+                .find(|pair| pair[0] == "--expect-receipt")
+                .and_then(|pair| pair[1].to_str())
+                .context("Expected --expect-receipt RECEIPT")?;
+            ensure!(
+                !batch.is_empty() && !receipt.is_empty(),
+                "Expected batch and receipt must not be empty"
+            );
+            discard(root, Some((batch, receipt))).await
+        }
         _ => bail!(
-            "Usage: tessera-review native-feedback NATIVE notes list|add|update|delete|send|retry|discard [--json]"
+            "Usage: tessera-review native-feedback NATIVE notes list|attention|checks|decide|code|add|update|delete|send|preview-open|resend-open|retry|discard [--json]"
         ),
     }
 }
@@ -1012,6 +1189,7 @@ mod tests {
             batch: None,
             receipt: None,
             sent_at: None,
+            followup_of: None,
         };
         let body = batch_body("/worktree", &[draft]);
         assert!(body.contains("index → working tree"));
@@ -1039,6 +1217,7 @@ mod tests {
             batch: Some("batch".into()),
             receipt: Some("/receipt".into()),
             sent_at: None,
+            followup_of: None,
         };
         let store = Store {
             version: 1,
