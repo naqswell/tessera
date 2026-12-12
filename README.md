@@ -3,6 +3,28 @@
 A mouse-friendly Neovim setup for macOS with a VS Code / IntelliJ IDEA-inspired layout.
 The same configuration adapts to desktop windows and phone terminals.
 
+[Install on macOS](#installation) · [Choose optional modules](docs/install-together.md) ·
+[Phone controls](nvim/.config/nvim/README.md#phone-and-small-window-layout) ·
+[Update](#updates-and-versions) · [Restore your configuration](#restore-a-previous-configuration)
+
+## First comparison
+
+After installation, open a Git worktree with a saved, unstaged change to a
+tracked file. To try the phone layout from a desktop terminal:
+
+```sh
+git diff --stat
+NVIM_UI=mobile nvim .
+```
+
+Open **Changes** to inspect the diff. If `git diff --stat` is empty,
+check `git diff --cached --stat` and choose **More → Review scope → Staged · editor**
+for staged changes. The editor comparison needs neither an agent nor a browser.
+
+For local comments, install [Tessera Review](docs/install-together.md).
+Select a saved line, choose **Add note**, enter a comment and tap **Save draft**.
+Open **Drafts** to check the path and excerpt. Saving does not send a message.
+
 ## Features
 
 - A labeled activity bar, file tabs, project search, context menus, and a persistent terminal.
@@ -10,7 +32,7 @@ The same configuration adapts to desktop windows and phone terminals.
 - Git reviews with single-click files and folders, branch comparison, file history, and Columns / Stack / Inline views.
 - Adaptive tree indentation and a mouse-resizable Changes panel. Review state survives layout changes.
 - An optional browser review button: enable Plannotator. It follows the current working, staged, branch, or history comparison and hides when empty.
-- Local review notes in ordinary files and either diff side, including deleted lines and selected commits. **Notes** batches drafts for explicit delivery to the assigned agent; saving never sends.
+- Local review notes in ordinary files and either diff side, including deleted lines and selected commits. **Drafts** groups comments for explicit delivery to the assigned agent.
 - **Last Turn** in Changes: running refresh, frozen completion, history and explicit **New changes**, with snapshots that leave the real Git index, HEAD and branch untouched.
 - Large phone controls and file cards, with Up in Files and Editor in Terminal / Changes kept in a separate fixed navigation bar.
 - Image and PDF tabs, rendered Markdown, and the terminal's ANSI color palette.
@@ -109,9 +131,9 @@ sh scripts/install.sh --browser-review none
 
 Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera-review) command; the editor installer only runs that module installer when --with-review PATH is explicitly selected; it never clones a repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
 
-Changes includes **Mode → Working / Staged / Branch / Commits**. Select a commit to inspect its files and diff, then use Review for that exact comparison. On a narrow phone use More → Changes mode or More → Commits. Merge commits compare against their first parent; selection does not check out or edit the worktree.
+Use **Scope** in Changes or **More → Review scope** on a phone. Choose **Commits · editor** to inspect a commit, then use Review for that exact comparison. Merge commits compare against their first parent; selection does not check out or edit the worktree.
 
-The primary browser action is **Review** on desktop and phone. **Inbox** is visible beside Review on the phone toolbar and the desktop Changes panel; it opens this worktree's discussion when available. At 24 columns, Files moves to More to keep Review and Inbox readable. Existing three-row phone controls retain their large hit areas.
+The browser action is **Review**. Open **Inbox** from More on a phone or the desktop activity bar to see the worktree discussion.
 
 Choose a comparison in Neovim, then press **Review**. On an ordinary file Review opens the explicit Review scope list; inside an explicit Changes range it opens Plannotator for that exact range. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
 
@@ -119,7 +141,7 @@ On first **Review**, choose an explicitly connected agent for this worktree, or 
 
 Use the ordinary Plannotator diff and **Send Feedback**. Global, file and line comments reach the assigned session through Tessera Review's foreground adapter and native Inbox. No Threads navigation, copied prompts or browser UI changes are required. The browser title includes the recipient prefix. Native Approve notifies that recipient; Dismiss and empty feedback send nothing. Native Inbox acceptance and successful agent processing are separate states; `:BrowserReviewResult` retains output/receipt details.
 
-Neovim also supports **editor notes** without the browser. Select a line or range in a saved file or in either side of a diff (including deleted lines and selected commits), press **Note**, and save. Saving is local. **Notes** lists drafts with their path, range, excerpt status and a **Code changed** marker; select or deselect them and press **Send N** to deliver one worktree batch through the same assignment and native Inbox. The recipient is shown before sending and never inferred from a terminal. If delivery is unconfirmed, **Retry delivery** reuses the same native key. The phone form uses the full width with large Save/Cancel and Notes/Send controls. See [editor notes](https://github.com/naqswell/tessera-review/blob/main/docs/editor-notes.md).
+**Editor notes** work without the browser. Choose **Add note** on a saved file or either side of a diff, including deleted lines and selected commits. **Send note** saves and opens confirmation for that comment alone. For a batch, open **Drafts**, check the included comments and recipient, then choose **Send N notes**. **Code changed** flags an outdated excerpt. If delivery is unconfirmed, **Retry** reuses the original receipt. See [editor notes](https://github.com/naqswell/tessera-review/blob/main/docs/editor-notes.md).
 
 Arbitrary historical ranges remain exact static snapshots and use the same final-feedback adapter; no different range is substituted. Without an assignment review is local. A disconnected assigned recipient is an explicit failure, with no fallback to another session. See [manual feedback](https://github.com/naqswell/tessera-review/blob/main/docs/manual-feedback.md) for setup, statuses and same-key retry.
 

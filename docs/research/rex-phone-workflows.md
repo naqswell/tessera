@@ -46,7 +46,10 @@ On a Mac, Settings > Notifications > Program Activity independently controls sys
 
 **Available now.** Tapping a localhost link forwards the host port and opens an in-app browser. Forward Port is also in the command palette. [iOS changelog, November 25](https://www.superlogical.com/rex/changelog?platform=ios) `rex open http://localhost:3000` opens through the viewing Rex client and forwards localhost; explicit client selection resolves ambiguity when needed. [CLI reference, rex open](https://www.superlogical.com/rex/docs/reference/cli#rex-open-urlfile)
 
-This repository already has a Difit browser action, preserves the selected comparison, and routes the link through `rex open`. Its documented browser review excludes untracked files. It requires Remote Control on the viewing client. [Existing Difit integration](../../nvim/.config/nvim/README.md#difit-in-browser)
+At the time of this research, the Difit action preserved the comparison,
+excluded untracked files and routed links through `rex open`. It required
+Remote Control on the viewing client. For the current provider, see
+[browser review with Plannotator](../../nvim/.config/nvim/README.md#browser-review-plannotator).
 
 **Suggested interaction.** Ask the agent to end each visual change with a localhost preview URL and a short Git summary. Open the existing Difit action to inspect changed lines; open the app URL to test the actual narrow layout. Return to Composer with a screenshot and a specific correction. Keep those two kinds of review separate in the interaction: a diff shows implementation changes, while the preview answers whether the screen works.
 

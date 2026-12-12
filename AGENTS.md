@@ -1,5 +1,14 @@
 # Working with Tessera Neovim
 
+## Documentation is part of the change
+
+For each user-visible change, check the root README, editor guide, installation,
+update and removal instructions, examples and relevant module contracts. Keep
+button names and defaults aligned with the code. Distinguish a clean clone
+from a development setup with local plugins. Verify links against the files
+being shipped and check example commands in an isolated environment. Before
+reporting publication, verify the remote revision; local edits are not a release.
+
 ## Installing for a user
 
 Use this workflow when asked to install, move or update the setup.
