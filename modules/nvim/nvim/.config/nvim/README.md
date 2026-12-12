@@ -154,7 +154,8 @@ In Mobile, one main panel takes the full width:
   dashboard. **Task → Switch task** (`:Tasks`) resumes the last listed file
   in a worktree. **Browse worktrees** opens another local checkout in Files.
 - **Notifications** (`:TaskNotifications`) lists recent local events,
-  newest first. Tap a row to open the relevant section, or **Mark all read**
+  newest first. Tap **Unread** to filter or **Show all** to restore history.
+  Tap a row to open the relevant section, or **Mark all read**
   for the visible worktree. See [Rex status and setup](../../../README.md#notifications-and-rex).
 - On the full mobile task layout, **Switch** opens the task picker from
   the bottom bar or status line. Tap an unread count to open Notifications.
@@ -334,6 +335,8 @@ is separate: open **Git → Publish** or **Publish** from Changes. Review
 the GitHub.com origin, branch and commit before **Push**. Once the remote
 branch matches HEAD, **Create PR** previews a title and the repository's
 default base. **CI status** lists GitHub Actions runs for this commit.
+Tap a run to see failed jobs and step names first. **Refresh** keeps the
+selected attempt; **Back → Refresh** checks for newer attempts.
 PR and CI use your existing `gh` login. See [publication](../../../README.md#github-publication).
 
 From Neovim:

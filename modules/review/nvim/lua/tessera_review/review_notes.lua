@@ -367,15 +367,16 @@ function M.list(origin, only_ids, guard, inspect, accepted)
       if draft.status ~= 'draft' then notify('draft belongs to a pending batch'); return end
       local valid = sheet:guard()
       local select = require('tessera_review.host').select
+      local line = api.nvim_win_get_cursor(sheet.win)[1]
       select({ 'Edit text', draft.selected and 'Exclude' or 'Include', 'Remove', 'Cancel' },
         { prompt = ('%s · L%d · %s'):format(vim.fn.strtrans(draft.path), draft.line_start, draft.side),
-          body = draft.text }, runtime.guard(function(action)
+          body = draft.text, line = line }, runtime.guard(function(action)
           if not valid() or sheet.busy then return end
           if action == 'Edit text' then M.edit_draft(draft, origin, sheet)
           elseif action == 'Exclude' or action == 'Include' then
             mutation({ 'note', 'update' }, vim.json.encode({ id = draft.id, selected = action == 'Include' }))
           elseif action == 'Remove' then
-            select({ 'Keep', 'Remove' }, { prompt = 'Remove local draft?', body = draft.text, confirm = 'Remove' },
+            select({ 'Keep', 'Remove' }, { prompt = 'Remove local draft?', body = draft.text, line = line, confirm = 'Remove' },
               runtime.guard(function(choice)
                 if choice == 'Remove' and valid() then mutation({ 'note', 'delete', draft.id }) end
               end))

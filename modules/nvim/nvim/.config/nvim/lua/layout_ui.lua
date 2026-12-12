@@ -1372,7 +1372,8 @@ function M.actions(entries, title, back, layout_menu, section, on_close, guard)
       return '<Ignore>'
     end
     if guard then
-      popup.pressed = { index = picker.list:row2idx(pos.line), row = pos.screenrow, col = pos.screencol }
+      popup.pressed = { index = picker.list:row2idx(pos.line), row = pos.screenrow, col = pos.screencol,
+        width = vim.o.columns, height = vim.o.lines }
       return '<Ignore>'
     end
     M.ignore_release = true
@@ -1386,7 +1387,8 @@ function M.actions(entries, title, back, layout_menu, section, on_close, guard)
         vim.schedule(function() if M.popup == popup then M.dismiss(false) end end)
         return '<Ignore>'
       end
-      if pressed and pos.winid == popup.picker.list.win.win
+      if pressed and pressed.width == vim.o.columns and pressed.height == vim.o.lines
+        and pos.winid == popup.picker.list.win.win
         and pos.screenrow == pressed.row and pos.screencol == pressed.col
         and popup.picker.list:row2idx(pos.line) == pressed.index then
         return '<Cmd>lua AgentLayout.select_menu(' .. pressed.index .. ')<CR>'

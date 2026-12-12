@@ -1,6 +1,82 @@
 -- Publish only a named branch and a reviewed commit. No implicit push in PR creation.
 local M, api = {}, vim.api
 local active = {}
+local failed = { failure = true, timed_out = true, action_required = true, startup_failure = true }
+
+local function status(item)
+  return type(item.conclusion) == 'string' and item.conclusion or item.status or 'unknown'
+end
+
+local function caption(value)
+  return type(value) == 'string' and vim.fn.strtrans(vim.fn.strcharpart(value, 0, 120)) or 'Unnamed'
+end
+
+-- A run may be retried while the picker is open. Read the selected attempt,
+-- never the latest jobs for a mutable workflow name or branch.
+local function ci(root, s, github, select_item, check)
+  local sha = s.sha:sub(1, 8)
+  local function jobs(run)
+    local path = ('/actions/runs/%d/attempts/%d/jobs?per_page=100'):format(run.id, run.run_attempt)
+    local result = github(path)
+    check()
+    local errors, other = {}, {}
+    for _, job in ipairs(result.jobs) do
+      if job.run_id ~= run.id or job.head_sha ~= s.sha or (job.run_attempt and job.run_attempt ~= run.run_attempt) then
+        error('Job identity changed · reopen CI status', 0)
+      end
+      local lines = failed[status(job)] and errors or other
+      lines[#lines+1] = status(job) .. ' · ' .. caption(job.name)
+      for _, step in ipairs(type(job.steps) == 'table' and job.steps or {}) do
+        if failed[status(step)] or step.status == 'in_progress' then
+          lines[#lines+1] = '  ↳ ' .. caption(step.name)
+        end
+      end
+    end
+    local lines = { caption(run.name), ('%s · #%d · attempt %d'):format(sha, run.run_number, run.run_attempt) }
+    if #errors + #other == 0 then lines[#lines+1] = 'No jobs reported yet' end
+    vim.list_extend(lines, errors)
+    vim.list_extend(lines, other)
+    if result.total_count > #result.jobs then lines[#lines+1] = 'Showing the first 100 jobs' end
+    return select_item({ 'Back', 'Refresh' }, { prompt = 'CI jobs', body = table.concat(lines, '\n'), line = 1 })
+  end
+  local runs
+  while true do
+    if not runs then
+      runs = github('/actions/runs?head_sha=' .. s.sha .. '&per_page=20').workflow_runs
+      check()
+      for _, run in ipairs(runs) do
+        if run.head_sha ~= s.sha or type(run.id) ~= 'number' or type(run.run_attempt) ~= 'number' then
+          error('Cannot identify workflow run', 0)
+        end
+        if failed[status(run)] then
+          require('task_notifications').add(root, 'publish', 'CI · ' .. status(run) .. ' · ' .. sha,
+            'error', ('ci:%s:%s'):format(run.id, run.run_attempt))
+        end
+      end
+    end
+    local choices = { 'Back', 'Refresh' }
+    vim.list_extend(choices, runs)
+    local choice = select_item(choices, {
+      prompt = 'CI · ' .. sha .. (#runs == 0 and ' · No runs' or ''),
+      format_item = function(run)
+        if type(run) == 'string' then return run end
+        return status(run) .. ' · ' .. caption(run.name)
+      end,
+      describe_item = function(run)
+        if run == 'Back' then return 'Publish' end
+        if run == 'Refresh' then return 'Reload runs for ' .. sha end
+        if type(run) == 'table' then return ('#%d · attempt %d · %s'):format(run.run_number, run.run_attempt, caption(run.event)) end
+      end,
+    })
+    if not choice or choice == 'Back' then return choice end
+    if choice == 'Refresh' then runs = nil
+    else
+      local action
+      repeat action = jobs(choice) until action ~= 'Refresh'
+      if not action then return end
+    end
+  end
+end
 
 function M.open(host, repository)
   local root = repository()
@@ -58,27 +134,18 @@ function M.open(host, repository)
         return vim.json.decode((run(argv, payload and 'PR not confirmed · check GitHub before retrying'
           or 'Check gh installation, login and repository access', payload and vim.json.encode(payload))))
       end
-      local function dialog(label, lines)
+      local function select_item(items, opts)
         if not current() or vim.o.columns < 16 then return end
-        local opts = { prompt = s.slug, body = table.concat(lines, '\n'), line = 1, touch = true }
-        if mode ~= 'ci' then
-          opts = { prompt = table.concat(lines, ' · '):gsub('\n', ' · '), confirm = label, touch = true }
-        end
-        host.touch_select({ 'Back', label }, opts, function(choice) resume(choice == label) end)
+        opts.touch = true
+        host.touch_select(items, opts, function(choice) resume(choice) end)
         return coroutine.yield()
       end
       local lines = { s.slug, s.branch .. ' · ' .. s.sha:sub(1, 12) }
       if mode == 'ci' then
-        local result = github('/actions/runs?head_sha=' .. s.sha .. '&per_page=20')
-        for _, job in ipairs(result.workflow_runs) do
-          lines[#lines+1] = ('%s · %s'):format(job.conclusion ~= vim.NIL and job.conclusion or job.status, job.name)
-          if job.conclusion == 'failure' or job.conclusion == 'timed_out' or job.conclusion == 'action_required' then
-            require('task_notifications').add(root, 'publish', 'CI · ' .. job.conclusion .. ' · ' .. s.sha:sub(1, 8),
-              'error', ('ci:%s:%s'):format(job.id, job.run_attempt))
-          end
-        end
-        if #lines == 2 then lines[3] = 'No workflow runs for this commit' end
-        dialog('Done', lines)
+        local result = ci(root, s, github, select_item, function()
+          if not vim.deep_equal(snapshot(), s) then error('Branch changed · reopen CI status', 0) end
+        end)
+        if result == 'Back' and current() then M.open(host, repository) end
         return
       end
       local old = remote()
@@ -102,7 +169,11 @@ function M.open(host, repository)
         lines[#lines+1] = 'Into ' .. base
         lines[#lines+1] = title
       end
-      if not dialog(mode == 'push' and 'Push' or 'Create PR', lines) then return end
+      local label = mode == 'push' and 'Push' or 'Create PR'
+      local choice = select_item({ 'Back', label }, {
+        prompt = table.concat(lines, ' · '):gsub('\n', ' · '), confirm = label })
+      if choice == 'Back' and current() then M.open(host, repository) end
+      if choice ~= label then return end
       if not vim.deep_equal(snapshot(), s) or remote() ~= old then error('Branch changed · preview again', 0) end
       if mode == 'push' then
         run({ 'git', '-c', 'push.followTags=false', 'push', '--recurse-submodules=no',
@@ -157,6 +228,9 @@ function M.open(host, repository)
     { label = 'Push…', description = 'Preview committed changes', action = function() start('push') end },
     { label = 'Create PR…', description = 'Into the default branch', action = function() start('pr') end },
     { label = 'CI status', description = 'GitHub Actions for HEAD', action = function() start('ci') end },
-  }, 'Publish', host.menu)
+  }, 'Publish', host.menu, false, nil, nil, { escape = function() end, valid = function()
+    return api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == api.nvim_get_current_tabpage()
+      and api.nvim_win_get_buf(win) == buf
+  end })
 end
 return M

@@ -81,6 +81,7 @@ remembers the last folder, selection and scroll position per worktree
 within each editor tab.
 With the mobile task bar visible, tap **Switch** to change tasks or the
 unread count in the status line to open the current worktree's notifications.
+Choose **Unread** to focus on new events and **Show all** to restore history.
 In Review, **Later** leaves a note open in memory while you switch tasks.
 Return with **Review → Resume note**. Use **Save draft** before quitting.
 
@@ -114,6 +115,8 @@ On mobile, **Project → Publish → Branch status** shows the locally tracked
 branch and ahead/behind counts without fetching. Use **Prepare commit** for
 a local commit. **Git → Publish** offers separate
 push and pull request previews and GitHub Actions status for HEAD.
+Tap a CI run to see its jobs and failed steps, then **Refresh** to
+check the same attempt again.
 See [GitHub publication](modules/nvim/README.md#github-publication).
 
 ## Update and removal

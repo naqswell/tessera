@@ -29,8 +29,14 @@ end
 function M.open(host, ui, back)
   M.remember()
   local win, origin = api.nvim_get_current_win(), api.nvim_get_current_buf()
+  local tab = api.nvim_get_current_tabpage()
+  -- The picker owns focus during a gesture, then returns it before dispatch.
+  local guard = { escape = function() end, valid = function()
+    return api.nvim_get_current_tabpage() == tab and api.nvim_win_is_valid(win)
+      and api.nvim_win_get_tabpage(win) == tab and api.nvim_win_get_buf(win) == origin
+  end }
   local function current()
-    return api.nvim_get_current_win() == win and api.nvim_get_current_buf() == origin
+    return guard.valid() and api.nvim_get_current_win() == win
   end
   local function preserve_preview()
     local preview = require('file_preview')
@@ -116,12 +122,13 @@ function M.open(host, ui, back)
             end
           end
           if #choices == 0 then vim.notify('No other local worktrees'); return end
-          host.actions(choices, 'Worktrees', function() if current() then M.open(host, ui, back) end end)
+          host.actions(choices, 'Worktrees', function() if current() then M.open(host, ui, back) end end,
+            false, nil, nil, guard)
         end))
     end }
   end
   if #entries == 0 then vim.notify('Open a Git worktree to switch tasks'); return end
-  host.actions(entries, 'Tasks', back)
+  host.actions(entries, 'Tasks', back, false, nil, nil, guard)
 end
 
 return M

@@ -24,6 +24,7 @@ function M.open(host, repository, desktop_changes, show_notifications)
     if alive(previous) and previous.root == root and previous.source == origin.buf and previous.window == origin.win then
       previous.reset = previous.inbox ~= (show_notifications == true)
       previous.inbox, previous.direct = show_notifications == true, show_notifications == true
+      if previous.reset then previous.unread_only = false end
       api.nvim_set_current_win(previous.win)
       return
     end
@@ -170,11 +171,24 @@ function M.open(host, repository, desktop_changes, show_notifications)
       end
     end
     if panel.inbox then
-      lines[2] = (' Notifications · %d unread'):format(unread)
+      lines[2] = (' %s · %d unread'):format(panel.unread_only and 'Unread only' or 'Notifications', unread)
       roles[2] = unread > 0 and 'Info' or 'Muted'
-      if #events == 0 then lines[3] = ' No notifications in this session.' end
+      if panel.unread_only or #events > 0 then
+        actions[#actions+1] = { id = 'filter', label = panel.unread_only and 'Show all' or 'Unread',
+          enabled = true, priority = 30, run = function()
+            if not current() or visit ~= data or revision ~= version or not panel.inbox or not source() then return end
+            panel.unread_only = not panel.unread_only
+            paint(data, true)
+          end }
+      end
+      if panel.unread_only and unread == 0 then
+        lines[3] = ' All caught up. Tap Show all for history.'
+      elseif #events == 0 then lines[3] = ' No notifications in this session.' end
       if unread > 0 then
         row('Mark all read', 'Only this worktree', 20, function() notifications.mark(root, events) end)
+      end
+      if panel.unread_only then
+        events = vim.tbl_filter(function(event) return not event.read end, events)
       end
       for _, event in ipairs(events) do
         local target
@@ -183,7 +197,9 @@ function M.open(host, repository, desktop_changes, show_notifications)
         panel.event_rows[event] = #lines + 1
         row((event.read and '' or '● ') .. event.time .. ' · ' .. label, event.label, -5, function()
           notifications.mark(root, { event })
-          if target then jump(target)
+          if target then
+            local destination = event.state == 'blocked' and data.destinations[target.project]
+            jump(target, destination == 'reply' and destination or nil)
           elseif event.target == 'publish' then publish()
           else vim.notify('Module unavailable for this project') end
         end, event_roles[event.state] or (event.read and 'Muted' or 'Info'))
@@ -199,7 +215,9 @@ function M.open(host, repository, desktop_changes, show_notifications)
             break
           end
         end
+        view[key] = math.min(view[key], #lines)
       end
+      view.topline = math.min(view.topline, view.lnum)
     else
       local hint, next_action, reason = next_step()
       row(hint, 'Next · ' .. reason, 40, next_action)

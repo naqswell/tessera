@@ -120,7 +120,9 @@ Open **Project → Notifications** (30 columns or wider), **Task → Notificatio
 editor's last 60 events to one canonical worktree. Tap an event to mark it
 read and open the corresponding section in its current state. **Mark all
 read** covers only this worktree's listed events. Reading is local and does
-not acknowledge messages to an agent. Editor exit discards history.
+not acknowledge messages to an agent. **Unread** hides read events;
+**Show all** restores history. A current reply request can open the
+Agent reply editor if messaging is available. Editor exit discards history.
 
 The modular launcher connects Agent and Review events: observed turn endings,
 reply requests from a matching activity adapter, plan results and completed
@@ -157,7 +159,11 @@ before a normal single-branch push. No force push or automatic upstream setup.
 **Create PR** requires the current commit already on that remote branch.
 Edit the title, then confirm the default base branch and head. GitHub
 resolves the branch at creation time. **CI status** reads up to 20 GitHub
-Actions runs for the local HEAD. PR and CI require an authenticated `gh`
+Actions runs for the local HEAD. Tap a run to read its first 100 jobs,
+with failed jobs first and failed or running steps beneath them. **Refresh**
+inside a run checks that exact attempt. **Back → Refresh** reloads the list
+so you can select a newer attempt. No job logs are downloaded.
+PR and CI require an authenticated `gh`
 on PATH. The installer does not configure authentication or change remotes.
 
 Start with [installation](#installation), [choosing modules](docs/install-together.md)
