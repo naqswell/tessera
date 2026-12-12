@@ -54,7 +54,9 @@ local function header(label, row)
   if label=='Back' then label='Editor' end
   if label=='Files' and lua("return AgentLayout.state().kind=='files'") then return end
   local pos=lua([[local label=...; local s=AgentLayout.state()
-    for _,c in ipairs(s.controls or {}) do if c.label==label or c.label=='Code' and label=='Editor' then return {s.toolbar,c.first} end end
+    for _,c in ipairs(s.tab_controls or {}) do if label=='Files' and c.key=='files' then return {s.tabs,c.first} end end
+    for _,c in ipairs(s.tab_controls or {}) do if label=='Editor' and c.editor==s.kind then return {s.tabs,c.last} end end
+    for _,c in ipairs(s.controls or {}) do if c.label==label or c.label=='Search text' and label=='Search' or c.label=='Code' and label=='Editor' then return {s.toolbar,c.first} end end
     for _,c in ipairs(s.nav_controls or {}) do
       if c.label==label or c.key=='editor' and label=='Editor' then return {s.navigation,c.first,(s.nav_padding or 0)+2} end
     end
@@ -129,9 +131,10 @@ end
 local function navigation()
   assert(lua([[local s=AgentLayout.state();local nav=s.nav_controls
     for _,c in ipairs(s.controls or {}) do if c.key=='editor' or c.key=='parent' then return false end end
-    return nav and #nav==1 and vim.api.nvim_win_get_position(s.navigation)[1]+s.nav_padding==vim.o.lines-vim.o.cmdheight-4
+    return nav and #nav==(s.kind=='terminal' and 2 or 1) and vim.api.nvim_win_get_position(s.navigation)[1]+s.nav_padding==vim.o.lines-vim.o.cmdheight-4
       and ((s.kind=='files' and nav[1].key=='parent' and nav[1].first==10)
-        or (s.kind~='files' and nav[1].key=='editor' and nav[1].first==1 and nav[1].last==8))
+        or (s.kind=='terminal' and nav[1].key=='editor' and nav[1].first==1 and nav[1].last==8
+          and nav[2].key=='diff' and nav[2].last==vim.o.columns))
   ]]),'navigation shifted or leaked into the action toolbar')
 end
 local function tab_button(buf, close, row)
@@ -215,8 +218,9 @@ local ok, err = pcall(function()
   assert(lua('return vim.bo[...].modified',alpha),'closing another tab lost unsaved changes')
   local command_height=lua('return vim.o.cmdheight')
   tab_button(alpha,true,3)
+  wait('return AgentLayout.popup and AgentLayout.popup.title=="Unsaved: alpha.txt"')
   request('nvim_input','<Esc>')
-  wait('return vim.bo[...].buflisted and vim.bo[...].modified',alpha)
+  wait('return not AgentLayout.popup and vim.bo[...].buflisted and vim.bo[...].modified',alpha)
   assert(lua('return vim.o.cmdheight')==command_height,'closing a dirty tab changed the command area height')
   assert(command_height==1,'command area expanded before the dirty-tab check')
   assert(lua('return #AgentUI.closed_files')==1,'cancelled close was added to closed history')
@@ -250,6 +254,18 @@ local ok, err = pcall(function()
   request('nvim_ui_try_resize',60,24)
   wait('return vim.api.nvim_win_get_width(AgentLayout.state().toolbar)==60')
   local toolbar_pos = lua('return vim.api.nvim_win_get_position(AgentLayout.state().toolbar)')
+  local save_col = lua([[local s=AgentLayout.state()
+    assert(s.controls[1].label=='Changes' and s.controls[2].label=='Edit' and s.controls[3].label=='Save' and s.controls[#s.controls].first==51)
+    return s.controls[3].first]])
+  for _,phase in ipairs({'press','drag','release'}) do
+    request('nvim_input_mouse','left',phase,'',0,toolbar_pos[1]+1,save_col+(phase=='drag' and 1 or 0))
+  end
+  assert(lua('return vim.bo[...].modified and not AgentLayout.toolbar_press', alpha),'drag saved the file')
+  header('Changes')
+  wait("return AgentLayout.state().kind=='working' and not AgentLayout.popup")
+  header('Back')
+  wait([[return AgentLayout.state().kind=='editor' and vim.api.nvim_get_current_buf()==...
+    and vim.bo.modified and vim.api.nvim_buf_get_lines(0,0,1,false)[1]=='unsaved alpha']],alpha)
   for _, direction in ipairs({ 'up', 'down', 'left', 'right' }) do
     request('nvim_input_mouse','wheel',direction,'',0,toolbar_pos[1]+1,toolbar_pos[2]+3)
   end
@@ -258,7 +274,8 @@ local ok, err = pcall(function()
   wait("return vim.bo[vim.api.nvim_win_get_buf(AgentLayout.state().win)].filetype == 'neo-tree'")
   wait("local s=require('neo-tree.sources.manager').get_state_for_window(AgentLayout.state().win); return s and s.tree and s.tree:get_node(...) ~= nil", root .. '/beta.txt')
   assert(lua([[local s=AgentLayout.state();local c=s.controls;local nav=s.nav_controls
-    return c[1].key=='files' and #nav==1 and nav[1].key=='parent'
+    return s.tab_controls[1].label=='≡' and s.tab_controls[2].key=='files' and #nav==1 and nav[1].key=='parent'
+      and not vim.tbl_contains(vim.tbl_map(function(v)return v.key end,c),'files')
       and not vim.tbl_contains(vim.tbl_map(function(v)return v.key end,c),'parent')]]), 'navigation is mixed into file actions')
   navigation()
   lua([[local m=AgentLayout.state(); local s=require('neo-tree.sources.manager').get_state_for_window(m.win)
@@ -315,11 +332,16 @@ local ok, err = pcall(function()
   wait("local s=require('neo-tree.sources.manager').get_state_for_window(AgentLayout.state().win); return s and s.path==...",root .. '/folder')
   request('nvim_ui_try_resize',40,12)
   wait('return vim.api.nvim_win_get_width(AgentLayout.state().win)==40')
-  assert(lua([[local s=AgentLayout.state();return not s.toolbar and #s.nav_controls==2
+  assert(lua([[local s=AgentLayout.state();return not s.toolbar and #s.nav_controls==3 and s.nav_controls[3].key=='diff'
     and s.nav_controls[1].key=='files' and s.nav_controls[2].key=='parent']]),'compact Files lost its toggle or brought back Editor')
   assert(lua([[for _,line in ipairs(vim.api.nvim_buf_get_lines(0,0,-1,false)) do
     if vim.fn.strdisplaywidth(line)>40 then return false end end; return true]]),'file cards overflow a narrow screen')
   screen('files-40x12')
+  header('Changes')
+  wait("return AgentLayout.state().kind=='working' and not AgentLayout.popup")
+  header('Back')
+  wait([[local s=AgentLayout.state();local t=require('neo-tree.sources.manager').get_state_for_window(s.win)
+    return s.kind=='files' and t and t.path==... and not s.restore_files]],root..'/folder')
   assert(lua([[local s=AgentLayout.state(); local t=require('neo-tree.sources.manager').get_state_for_window(s.win)
     local top=vim.fn.line('w0',s.win); local _,first=t.tree:get_node(top)
     return s.tabs==nil and vim.api.nvim_win_get_height(s.win)%3==0 and top==first]]),'Files shows a partial card or wastes space on tabs')
@@ -372,6 +394,9 @@ local ok, err = pcall(function()
   wait("return AgentUI.active_picker and AgentUI.active_picker.picker:get_selection() ~= nil")
   assert(lua("return vim.api.nvim_buf_get_lines(AgentUI.active_picker.prompt,0,1,false)[1]:match('BETA_UNIQUE$') ~= nil"), 'resize discarded query')
   screen('search-40x12')
+  assert(lua([[local p=AgentUI.active_picker
+    return vim.api.nvim_win_get_width(p.title_win)+vim.api.nvim_win_get_width(p.close_win)==vim.o.columns
+      and vim.api.nvim_win_get_position(p.title_win)[2]==0]]),'picker exposed part of the underlying tabs')
   request('nvim_input', '<CR>')
   wait('return AgentUI.active_picker == nil')
   lua("vim.api.nvim_buf_set_lines(0,0,1,false,{'BETA_UNIQUE saved'})")
@@ -422,6 +447,10 @@ local ok, err = pcall(function()
   request('nvim_input', "printf 'MOBILE_TERM_OK\\n'<CR>")
   wait("return vim.tbl_contains(vim.api.nvim_buf_get_lines(AgentUI.terminal_buf,0,-1,false),'MOBILE_TERM_OK')")
   screen('terminal-40x12')
+  header('Changes')
+  wait("return AgentLayout.state().kind=='working' and not AgentLayout.popup")
+  header('Back')
+  wait("return AgentLayout.state().kind=='terminal' and vim.fn.mode()=='t' and vim.b.terminal_job_id==...",job)
   lua("vim.fn.setreg('+', 'printf TOUCH_PASTE_OK')")
   header('More'); choose('Paste')
   wait("return vim.fn.mode()=='t'")
@@ -429,7 +458,7 @@ local ok, err = pcall(function()
   request('nvim_input','<CR>')
   wait([[return table.concat(vim.api.nvim_buf_get_lines(AgentUI.terminal_buf,0,-1,false),'\n'):find('TOUCH_PASTE_OK',1,true)~=nil]])
   request('nvim_input','sleep 60<CR>')
-  header('More'); choose('Ctrl-C: Stop command')
+  header('More'); choose('Stop command')
   wait("return vim.fn.mode()=='t'")
   request('nvim_input',"printf 'TOUCH_INTERRUPT_OK\\n'<CR>")
   wait("return vim.tbl_contains(vim.api.nvim_buf_get_lines(AgentUI.terminal_buf,0,-1,false),'TOUCH_INTERRUPT_OK')")
@@ -532,7 +561,11 @@ local ok, err = pcall(function()
   request('nvim_ui_try_resize', 60, 24)
   wait("return AgentLayout.active() and AgentLayout.state().kind == 'terminal' and vim.fn.mode() == 't'")
   assert(lua('return vim.b.terminal_job_id') == job)
+  assert(lua([[local s=AgentLayout.state()
+    return s.tabs_lines[2]:find('Terminal')~=nil and s.tabs_lines[2]:find('←')~=nil
+      and not s.tabs_lines[2]:find('×') and not s.navigation]]),'terminal exposes hidden file tabs')
   header('Back')
+  wait("return AgentLayout.state().kind=='editor' and vim.api.nvim_get_current_buf()==...",alpha)
   header('Search')
   wait("return AgentUI.active_picker and vim.fn.mode() == 'i'")
   request('nvim_input', 'BETA_UNIQUE')
@@ -559,14 +592,63 @@ local ok, err = pcall(function()
   assert(vim.tbl_contains(labels, 'New folder') and vim.tbl_contains(labels, 'Rename') and not vim.tbl_contains(labels, 'Save'), 'Files actions missing or misleading')
   choose('New folder')
   wait("return vim.bo.filetype == 'neo-tree-popup' and vim.fn.mode() == 'i'")
-  request('nvim_input', 'touch-folder<CR>')
+  request('nvim_input', 'touch-folder')
+  local function dialog_button(submit)
+    local d=wait([[local d=require('mobile_dialog').current
+      if d and vim.api.nvim_get_current_win()==d.win then return {d.buttons,d.submit,d.split} end]])
+    click(d[1],2,submit=='clear' and d[3]+2 or submit and d[2]+1 or 2)
+    if submit~='clear' then wait("return not require('mobile_dialog').current") end
+  end
+  dialog_button(true)
   wait('return vim.fn.isdirectory(...) == 1', root .. '/touch-folder')
+  local function select_path(path)
+    wait([[local t=require('neo-tree.sources.manager').get_state_for_window(AgentLayout.state().win)
+      return t and t.tree and t.tree:get_node(...)~=nil]],path)
+    lua([[local t=require('neo-tree.sources.manager').get_state_for_window(AgentLayout.state().win)
+      assert(require('neo-tree.ui.renderer').focus_node(t,...,true))]],path)
+  end
+  select_path(root..'/beta.txt')
+  header('More'); choose('New file in folder')
+  wait("return vim.bo.filetype=='neo-tree-popup' and vim.fn.mode()=='i'")
+  request('nvim_input','touch-file.txt')
+  dialog_button(true)
+  wait('return vim.fn.filereadable(...)==1',root..'/touch-file.txt')
+  select_path(root..'/touch-file.txt')
+  header('More'); choose('Rename')
+  wait("return vim.fn.mode()=='i' and vim.api.nvim_get_current_line()=='touch-file.txt'")
+  dialog_button('clear')
+  wait("return vim.api.nvim_get_current_line()==''")
+  request('nvim_input','новый.txt')
+  dialog_button(true)
+  wait('return vim.fn.filereadable(...)==1',root..'/новый.txt')
+  assert(vim.fn.filereadable(root..'/touch-file.txt')==0)
+  select_path(root..'/новый.txt')
+  header('More'); choose('Delete')
+  dialog_button(false)
+  assert(vim.fn.filereadable(root..'/новый.txt')==1)
+  lua([[dirty=vim.fn.bufadd(...);vim.fn.bufload(dirty)
+    vim.api.nvim_buf_set_lines(dirty,0,-1,false,{'keep this'})]],root..'/новый.txt')
+  header('More'); choose('Delete')
+  dialog_button(true)
+  wait("return AgentLayout.state().notice=='Save or close edited files first'")
+  assert(vim.fn.filereadable(root..'/новый.txt')==1 and lua("return vim.bo[dirty].modified and vim.api.nvim_buf_get_lines(dirty,0,1,false)[1]=='keep this'"))
+  lua("vim.api.nvim_buf_delete(dirty,{force=true})")
+  header('More'); choose('Delete')
+  dialog_button(true)
+  wait('return vim.fn.filereadable(...)==0',root..'/новый.txt')
+  assert(not request('nvim_get_mode').blocking, 'Delete left a hit-enter prompt')
   lua('AgentUI.editor(); AgentUI.diff()')
   wait([[return AgentLayout.state().kind == 'working' and table.concat(vim.api.nvim_buf_get_lines(0,0,-1,false),'\n'):find('BETA_UNIQUE saved',1,true) ~= nil]])
   assert(lua('return not vim.bo.modifiable'), 'mobile diff is writable')
   header('More'); wait('return AgentLayout.popup ~= nil')
-  assert(lua("for _,e in ipairs(AgentLayout.popup.entries) do if e.label=='Save' then return false end end; return true"), 'diff offers Save on hidden file')
-  close_menu()
+  assert(lua([[local s=AgentLayout.state()
+    for _,e in ipairs(AgentLayout.popup.entries) do
+      if e.label=='Save' or e.label=='Close file' or e.label:match('^Copy .*path') then return false end
+    end
+    return s.tabs_lines[2]:find('Working changes')~=nil and s.tabs_lines[2]:find('←')~=nil
+      and not s.tabs_lines[2]:find('×')]]), 'diff exposes hidden file actions')
+  choose('← Back')
+  wait("return AgentLayout.state().kind=='editor'")
   lua('AgentUI.open_file(...,true)', root .. '/pages.pdf')
   wait('return vim.b.media_pdf and vim.b.media_pdf.pages == 2')
   header('More')

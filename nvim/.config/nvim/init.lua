@@ -54,7 +54,13 @@ require('telescope').setup({
   },
   pickers = { find_files = { find_command = { 'rg', '--files', '--hidden', '--glob', '!.git/**' } } },
 })
+-- Neo-tree's open_current setup clears netrw's FileExplorer group. An explicit
+-- -u NONE source launch may never have loaded netrw; provide the empty group
+-- without clearing any existing hooks so upstream's clear does not set E216.
+vim.api.nvim_create_augroup('FileExplorer', { clear = false })
 require('neo-tree').setup({
+  -- Full paths in success messages can trigger a blocking hit-enter prompt.
+  log_level = 'warn',
   close_if_last_window = true,
   popup_border_style = 'single',
   default_component_configs = {
@@ -82,7 +88,11 @@ require('neo-tree').setup({
 })
 vim.cmd.colorscheme('terminal')
 local ui = require('agent_ui')
-ui.setup()
+local _, activation_error = ui.setup(vim.g.tessera_host_options)
+activation_error = ui.presentation_error or activation_error
+-- A rejected optional presentation selection must not disable independent
+-- plain-file, native Git, source or browser capabilities.
+if activation_error then vim.notify(activation_error, vim.log.levels.ERROR) end
 
 local map = vim.keymap.set
 local actions = { 'n', 'i', 'x', 's', 't' }

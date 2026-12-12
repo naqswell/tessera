@@ -2,6 +2,10 @@ local M = { closed_files = {} }
 local api = vim.api
 local preview = require('file_preview')
 local responsive = require('layout_ui')
+local changes_page = require('mobile_changes')
+local panels = require('panel_chrome')
+local registry = require('module_registry')
+local contexts = require('source_context')
 local function view() return require('diffview.lib').get_current_view() end
 local function diff_ready(current)
   if not current or not current.cur_entry or current.nulled or not current.cur_layout then return false end
@@ -35,6 +39,7 @@ function M.capture_review()
   if entry then
     state.selected, state.kind = entry.path, entry.kind
     state.commit = entry.layout.b and entry.layout.b.file.rev.commit
+    state.parent = entry.layout.a and entry.layout.a.file.rev.commit
     local key = entry.kind .. ':' .. entry.path
     local file = state.files[key] or {}; state.files[key] = file
     if diff_ready(current) then
@@ -138,6 +143,7 @@ function M.project_root()
   return fallback or cwd
 end
 function M.show_tree()
+  if responsive.native_panel() then return end
   if responsive.active() then responsive.ensure(); return end
   vim.cmd('Neotree show position=left dir=' .. vim.fn.fnameescape(M.file_directory()))
   M.show_activity()
@@ -145,7 +151,6 @@ end
 
 local activity = {
   { '▤', 'files', 'Files' }, { '⌕', 'search', 'Search' }, { '⑂', 'diff', 'Changes' },
-  { '✉', 'review_inbox', 'Inbox' },
   { '>_', 'terminal', 'Terminal' }, { '$', 'usage', 'Usage' }, { '⋯', 'more', 'More' },
 }
 local activity_width = 14
@@ -195,6 +200,7 @@ function M.decorate_changes(current)
   end
 end
 function M.show_activity()
+  if responsive.native_panel() and not responsive.panel_activity() then return end
   if #api.nvim_list_uis() == 0 or responsive.active() then return end
   if M.activity_buf and api.nvim_buf_is_valid(M.activity_buf) then M.render_activity() end
   for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
@@ -224,6 +230,7 @@ function M.show_activity()
     end
   end
   local win = api.nvim_open_win(M.activity_buf, false, { split = 'left', win = -1, width = activity_width })
+  contexts.mark_chrome(win)
   for name, value in pairs({ number = false, relativenumber = false, signcolumn = 'no', foldcolumn = '0',
     statuscolumn = '', wrap = false, cursorline = false, winfixwidth = true, winbar = ' ' }) do
     vim.wo[win][name] = value
@@ -235,27 +242,39 @@ function M.show_activity()
 end
 function M.render_activity()
   local items, lines = {}, {}
-  local browser_review = M.browser_review_available()
   for _, item in ipairs(activity) do
-    if (item[2] ~= 'browser_review' or browser_review) and (item[2] ~= 'review_inbox' or M.inbox_available()) then
-      if item[2] == 'browser_review' then item = { item[1], item[2], M.browser_review_label() } end
+    items[#items + 1] = item
+    lines[#lines + 1] = ' ' .. item[1] .. ' ' .. item[3]; lines[#lines + 1] = ''
+  end
+  for _, panel in ipairs(panels.navigation()) do
+    if not registry.owns(panel.id) then
+      local item = { '▤', 'panel:' .. panel.id, panel.label, panel.navigate }
       items[#items + 1] = item
       lines[#lines + 1] = ' ' .. item[1] .. ' ' .. item[3]; lines[#lines + 1] = ''
     end
+  end
+  for _, entry in ipairs(registry.entries('activity')) do
+    items[#items + 1] = { '▤', 'module:' .. entry.id, entry.label, false, entry }
+    lines[#lines + 1] = ' ▤ ' .. entry.label .. (entry.enabled and '' or ' · unavailable')
+    lines[#lines + 1] = ''
   end
   if not vim.deep_equal(items, M.activity_items) then
     vim.bo[M.activity_buf].modifiable = true
     api.nvim_buf_set_lines(M.activity_buf, 0, -1, false, lines)
     vim.bo[M.activity_buf].modifiable = false
     M.activity_items = items
-    M.highlight_activity()
   end
+  M.highlight_activity()
 end
 function M.highlight_activity()
   if not M.activity_buf or not api.nvim_buf_is_valid(M.activity_buf) then return end
   api.nvim_buf_clear_namespace(M.activity_buf, activity_ns, 0, -1)
+  local active = M.active_tool or 'files'
+  local attached = panels.current()
+  if attached then active = 'panel:' .. attached.id
+  elseif active:match('^panel:') then active = 'files' end
   for index, item in ipairs(M.activity_items or activity) do
-    if item[2] == (M.active_tool or 'files') then
+    if (item[5] and item[5].selected) or (not item[5] and item[2] == active) then
       api.nvim_buf_set_extmark(M.activity_buf, activity_ns, (index - 1) * 2, 0, { line_hl_group = 'AgentActivityActive' })
     end
   end
@@ -264,14 +283,43 @@ function M.activity_select(line)
   if line % 2 == 0 then return end
   local item = (M.activity_items or activity)[(line + 1) / 2]
   if not item then return end
+  if item[5] then
+    local source = M.module_activity_source
+    local batch = source and registry.begin(source)
+    if not batch then return end
+    for _, entry in ipairs(registry.entries('activity', batch)) do
+      if entry.id == item[5].id then return entry.action() end
+    end
+    return
+  end
   M.active_tool = item[2]
   M.highlight_activity()
-  M[item[2]]()
+  if item[4] then item[4]() else M[item[2]]() end
+end
+function M.module_activity_pointer(phase)
+  local pos = vim.fn.getmousepos()
+  if phase ~= 'release' then M.module_press = nil end
+  if phase == 'cancel' then return end
+  local item = (M.activity_items or {})[(pos.line + 1) / 2]
+  if phase == 'press' then
+    if not item or not item[5] then return end
+    local source = api.nvim_get_current_win()
+    if contexts.is_chrome(source) then source = M.module_activity_source end
+    local batch = source and registry.begin(source)
+    if not batch then return end
+    for _, entry in ipairs(registry.entries('activity', batch)) do
+      if entry.id == item[5].id then
+        M.module_press = { entry = entry, win = pos.winid, row = pos.screenrow, col = pos.screencol }
+      end
+    end
+  elseif phase == 'release' then
+    local press = M.module_press; M.module_press = nil
+    if press and item and item[5] and press.entry.id == item[5].id and press.win == pos.winid
+      and press.row == pos.screenrow and press.col == pos.screencol then press.entry.action() end
+  end
 end
 
 function M.back()
-  local last_turn = require('last_turn')
-  if last_turn.is_current() then last_turn.close(); return end
   M.close_inline()
   local current = view()
   if current then
@@ -336,7 +384,7 @@ function M.save_as()
   if not working_file() then return end
   local buf = api.nvim_get_current_buf()
   pin_file(buf)
-  vim.ui.input({ prompt = 'Save as: ', completion = 'file' }, function(path)
+  responsive.touch_input({ prompt = 'Save as: ', completion = 'file', submit = 'Save' }, function(path)
     if path and path ~= '' and api.nvim_buf_is_valid(buf) then
       M.back()
       api.nvim_buf_call(buf, function() vim.cmd.saveas(vim.fn.fnameescape(path)) end)
@@ -394,6 +442,15 @@ function M.mouse(button, double)
   if #M.outside_popups(pos.winid) > 0 then
     return '<Cmd>lua AgentUI.popup_mouse(' .. string.format('%q, %s', button, tostring(double)) .. ')<CR>'
   end
+  if button == 'left' and (panels.is_chrome(pos.winid) or panels.content_target(pos)) then
+    return panels.capture_pointer(double and 'cancel' or 'press')
+  end
+  if button == 'left' and changes_page.target(pos) then
+    return '<Cmd>lua require("mobile_changes").pointer("' .. (double and 'cancel' or 'press') .. '")<CR>'
+  end
+  if button == 'left' and responsive.inline_target(pos) then
+    return '<Cmd>lua AgentLayout.inline_pointer("' .. (double and 'cancel' or 'press') .. '")<CR>'
+  end
   local current = not responsive.active() and not M.inline_picker and view()
   local panel = current and current.panel and current.panel.winid
   if button == 'left' and not double and panel and api.nvim_win_is_valid(panel) then
@@ -421,14 +478,12 @@ function M.mouse(button, double)
   if vim.o.laststatus == 3 and pos.screenrow == vim.o.lines - vim.o.cmdheight then return key end
   if api.nvim_win_is_valid(pos.winid) and pos.line > 0 and pos.wincol <= api.nvim_win_get_width(pos.winid) then
     if vim.w[pos.winid].agent_mobile_tabs then
-      responsive.ignore_release = true
-      return (vim.fn.mode() == 't' and '<C-\\><C-n>' or '')
-        .. '<Cmd>lua AgentLayout.tab_click(' .. pos.wincol .. ',' .. tostring(double) .. ')<CR>'
+      if button ~= 'left' then return '<Ignore>' end
+      return '<Cmd>lua AgentLayout.tab_pointer("press",' .. tostring(double) .. ')<CR>'
     end
     if vim.w[pos.winid].agent_mobile_toolbar then
-      responsive.ignore_release = true
-      return (vim.fn.mode() == 't' and '<C-\\><C-n>' or '')
-        .. '<Cmd>lua AgentLayout.toolbar_click(' .. pos.wincol .. ')<CR>'
+      if button ~= 'left' or double then return '<Cmd>lua AgentLayout.toolbar_pointer("cancel")<CR>' end
+      return '<Cmd>lua AgentLayout.toolbar_pointer("press")<CR>'
     end
     if vim.w[pos.winid].agent_mobile_navigation then
       responsive.ignore_release = true
@@ -441,6 +496,10 @@ function M.mouse(button, double)
     end
     local buf = api.nvim_win_get_buf(pos.winid)
     if vim.bo[buf].filetype == 'agent-activity' then
+      local item = (M.activity_items or {})[(pos.line + 1) / 2]
+      if item and item[5] then
+        return '<Cmd>lua AgentUI.module_activity_pointer("' .. (double and 'cancel' or 'press') .. '")<CR>'
+      end
       return button == 'left' and ((vim.fn.mode() == 't' and '<C-\\><C-n>' or '')
         .. '<Cmd>lua AgentUI.activity_select(vim.fn.getmousepos().line)<CR>') or '<Ignore>'
     end
@@ -598,7 +657,7 @@ function M.reopen_closed()
   end
   M.feedback('No closed file to reopen')
 end
-function M.close_buffer(id)
+local function close_buffer(id, discard)
   local state = responsive.active() and responsive.state()
   local files = state and state.kind == 'editor' and api.nvim_win_get_buf(state.win) == id
     and state.file_returns and state.file_returns[id]
@@ -608,7 +667,7 @@ function M.close_buffer(id)
   local win = listed and vim.fn.bufwinid(id) or -1
   local view = win > 0 and api.nvim_win_call(win, vim.fn.winsaveview) or nil
   M.back()
-  require('mini.bufremove').delete(id)
+  require('mini.bufremove').delete(id, discard)
   if path and path ~= '' and not path:match('^%a[%w+.-]*://') and (not api.nvim_buf_is_valid(id) or not vim.bo[id].buflisted) then
     M.closed_files[#M.closed_files + 1] = { path = path, view = view }
     if #M.closed_files > 20 then table.remove(M.closed_files, 1) end
@@ -620,6 +679,27 @@ function M.close_buffer(id)
   end
   vim.o.cmdheight = height
   vim.schedule(function() vim.o.cmdheight = height end)
+end
+function M.close_buffer(id)
+  local state = responsive.active() and responsive.state()
+  if not state or not api.nvim_buf_is_valid(id) or not vim.bo[id].modified then
+    return close_buffer(id, false)
+  end
+  local tick, name = api.nvim_buf_get_changedtick(id), api.nvim_buf_get_name(id)
+  local origin, kind = state.buf, state.kind
+  local function current()
+    return responsive.active() and responsive.state() == state and state.buf == origin and state.kind == kind
+      and api.nvim_win_is_valid(state.win) and api.nvim_win_get_buf(state.win) == origin
+      and api.nvim_buf_is_valid(id) and vim.bo[id].buflisted and vim.bo[id].modified
+      and api.nvim_buf_get_changedtick(id) == tick and api.nvim_buf_get_name(id) == name
+  end
+  responsive.actions({
+    { label = 'Keep editing', action = function() end },
+    { label = 'Discard changes and close', action = function()
+      if current() then close_buffer(id, true) end
+    end },
+  }, 'Unsaved: ' .. (name == '' and 'Untitled' or vim.fn.fnamemodify(name, ':t')),
+    nil, false, nil, nil, { valid = current, escape = function() end })
 end
 function M.close_window(id)
   if not api.nvim_win_is_valid(id) then return end
@@ -643,6 +723,17 @@ function M.close_window(id)
     return
   end
   local buf = api.nvim_win_get_buf(id)
+  if vim.b[buf].tessera_panel == true then
+    local attached = panels.current()
+    if attached and attached.win == id then panels.close(); return end
+    for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+      if win ~= id and vim.bo[api.nvim_win_get_buf(win)].filetype == 'agent-activity' then
+        api.nvim_win_close(win, true)
+      end
+    end
+    api.nvim_win_close(id, false)
+    return
+  end
   if vim.bo[buf].buftype == 'terminal' then M.terminal_buf = buf end
   local editors = 0
   for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
@@ -652,9 +743,8 @@ function M.close_window(id)
   else api.nvim_win_close(id, false) end
 end
 function M.tabline()
-  local last_turn = require('last_turn')
-  local last_turn_line = last_turn.tabline()
-  if last_turn_line then return last_turn_line end
+  local panel = responsive.native_panel()
+  if panel then return ' %<%t' end
   if view() then
     local current = view().cur_layout
     local toggle = diff_ready(view()) and (current.name == 'diff2_horizontal' or current.name == 'diff2_vertical')
@@ -663,15 +753,11 @@ function M.tabline()
     local title = M.review and M.review.tab == api.nvim_get_current_tabpage() and M.review.title
       or ('Changes · ' .. vim.fn.fnamemodify(vim.fn.getcwd(), ':t'))
     return '%#BufferLineBufferSelected# %<' .. title:gsub('%%', '%%%%')
-      .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.change_mode@ ' .. responsive.button_label('Scope') .. ' %X'
+      .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.change_mode@ ' .. responsive.button_label('Compare') .. ' %X'
       .. '%@v:lua.AgentUI.staged@ ' .. responsive.button_label('Staged') .. ' %X'
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
-      .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. responsive.button_label(M.browser_review_label()) .. ' ]%X ' or '')
-      .. (M.inbox_available() and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
-      .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@[ ' .. responsive.button_label(M.review_notes_label()) .. ' ]%X ' or '')
-      .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@[ ' .. responsive.button_label(M.last_turn_label()) .. ' ]%X ' or '')
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.edit_file@ ' .. responsive.button_label('Edit file') .. ' %X' or '')
-      .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' × %X'
+      .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' %X'
   end
   return _G.nvim_bufferline()
 end
@@ -692,9 +778,6 @@ function M.tab_offset()
   end
   return areas
 end
-local function winbar_button(action, label)
-  return '%#AgentWinBarButton#%@v:lua.AgentUI.' .. action .. '@[ ' .. label .. ' ]%X%*'
-end
 local function close_label(win)
   local button = api.nvim_win_get_config(win).relative ~= '' and '%#AgentCloseButton#[ × ]%*'
     or '%#AgentWinBarButton#[ × ]%*'
@@ -702,9 +785,11 @@ local function close_label(win)
 end
 function M.winbar()
   local win = vim.g.statusline_winid or api.nvim_get_current_win()
+  if vim.w[win].tessera_panel_role == 'chrome' or vim.w[win].tessera_panel_role == 'content' then return '' end
   if vim.w[win].agent_mobile_main then return '' end
   if api.nvim_win_get_config(win).relative ~= '' then return '' end
   local buf = api.nvim_win_get_buf(win)
+  if vim.b[buf].tessera_panel == true then return ' %<%t' .. close_label(win) end
   if vim.bo[buf].filetype == 'neo-tree' then
     local function tree_button(action, label)
       return '%#AgentWinBarButton#%' .. win .. '@v:lua.AgentUI.' .. action .. '@[ ' .. label .. ' ]%X%*'
@@ -719,15 +804,22 @@ function M.winbar()
     local path = name == '' and 'Untitled' or (vim.fs.relpath(M.workspace_root or vim.fn.getcwd(), name) or vim.fn.fnamemodify(name, ':~'))
     label = ' %<' .. path:gsub('/', ' › '):gsub('%%', '%%%%') .. ' %m'
   end
-  return label .. (M.browser_review_available() and vim.o.columns > 100
-    and ' ' .. winbar_button('browser_review', responsive.button_label(M.browser_review_label(true))) or '')
-    .. (M.review_notes_available()
-    and ((vim.o.columns >= 60 and (' ' .. winbar_button('review_note', responsive.button_label('Add note'))) or '')
-      .. ' ' .. winbar_button('review_notes', responsive.button_label(M.review_notes_label()))) or '')
-    .. (vim.o.columns >= 60 and M.last_turn_available()
-      and ' ' .. winbar_button('last_turn', responsive.button_label(M.last_turn_label())) or '')
-    .. require('media_preview').controls(buf, win)
+  return label .. require('media_preview').controls(buf, win)
     .. (vim.bo[buf].filetype == 'image' and '' or close_label(win))
+end
+local file_winbar = '%!v:lua.AgentUI.winbar()'
+function M.sync_winbars()
+  for _, win in ipairs(api.nvim_list_wins()) do
+    local value = vim.wo[win].winbar
+    local role = vim.w[win].tessera_panel_role
+    if role == 'chrome' or role == 'content' then
+      if value ~= '' then vim.wo[win].winbar = '' end
+    elseif api.nvim_win_get_config(win).relative == '' then
+      if value == '' then vim.wo[win].winbar = file_winbar end
+    elseif value == file_winbar then
+      vim.wo[win].winbar = ''
+    end
+  end
 end
 function M.restore_tree()
   for _, tab in ipairs(api.nvim_list_tabpages()) do
@@ -745,7 +837,13 @@ function M.restore_tree()
 end
 function M.new_file() M.editor(); vim.cmd.enew() end
 function M.close()
-  if responsive.active() and responsive.state().kind ~= 'editor' then M.editor(); return end
+  if responsive.active() then
+    local state = responsive.state()
+    if not state or state.start then return end
+    if state.kind ~= 'editor' then M.editor(); return end
+    if api.nvim_win_get_buf(state.win) == state.buf then M.close_buffer(state.buf) end
+    return
+  end
   if view() then M.back() else M.editor(); require('mini.bufremove').delete() end
 end
 function M.find()
@@ -792,6 +890,27 @@ function M.picker_headers()
     config.relative, config.win = 'editor', nil
     config.row, config.col = 0, math.max(0, vim.o.columns - close_width)
   end
+  -- Mask the underlying tab strip as a single picker header, so that the
+  -- visible return and close targets never belong to different layers.
+  if responsive.active() and config.col >= 3 then
+    local title = current.picker.prompt_title == 'Search' and 'Search text' or 'Find file'
+    local header = vim.tbl_extend('force', config, { col = 0, width = config.col, focusable = false })
+    if current.title_win and api.nvim_win_is_valid(current.title_win) then
+      api.nvim_win_set_config(current.title_win, header)
+    else
+      local buf = api.nvim_create_buf(false, true)
+      vim.bo[buf].bufhidden = 'wipe'
+      current.title_win = api.nvim_open_win(buf, false, header)
+      vim.w[current.title_win].agent_picker = current.prompt
+      vim.wo[current.title_win].winhighlight = 'Normal:AgentActivityActive,NormalNC:AgentActivityActive'
+    end
+    local buf = api.nvim_win_get_buf(current.title_win)
+    vim.bo[buf].modifiable = true
+    api.nvim_buf_set_lines(buf, 0, -1, false, responsive.button_lines(title, config.col))
+    vim.bo[buf].modifiable = false
+  elseif current.title_win and api.nvim_win_is_valid(current.title_win) then
+    api.nvim_win_close(current.title_win, true)
+  end
   if current.close_win and api.nvim_win_is_valid(current.close_win) then
     api.nvim_win_set_config(current.close_win, config)
   else
@@ -818,6 +937,7 @@ function M.picker_controls(prompt, map)
     terminal = responsive.active() and api.nvim_win_is_valid(origin) and vim.bo[api.nvim_win_get_buf(origin)].buftype == 'terminal' and origin }
   M.active_picker = current
   api.nvim_create_autocmd('BufWipeout', { buffer = prompt, once = true, callback = function()
+    if current.title_win and api.nvim_win_is_valid(current.title_win) then api.nvim_win_close(current.title_win, true) end
     if current.close_win and api.nvim_win_is_valid(current.close_win) then api.nvim_win_close(current.close_win, false) end
     if M.active_picker == current then M.active_picker = nil end
     vim.schedule(function()
@@ -844,6 +964,7 @@ function M.picker_controls(prompt, map)
   end)
   local function mouse(double)
     local pos = vim.fn.getmousepos()
+    if pos.winid == current.title_win then return end
     if #M.outside_popups(pos.winid) > 0 then M.popup_mouse('left', double); return end
     if api.nvim_win_is_valid(pos.winid) and vim.w[pos.winid].agent_popup_button then
       if responsive.active() then responsive.ignore_release = true end
@@ -862,6 +983,7 @@ function M.picker_controls(prompt, map)
   return true
 end
 function M.files()
+  if panels.files() then return end
   if responsive.active() then responsive.files(); return end
   if view() then require('diffview.actions').toggle_files(); vim.schedule(M.adapt)
   else vim.cmd('Neotree toggle position=left dir=' .. vim.fn.fnameescape(M.file_directory())) end
@@ -917,10 +1039,6 @@ local function review(mode, revision, root, title)
   end
 end
 function M.restore_review(state)
-  if state.mode == 'lastturn' then
-    require('last_turn').open_id(state.id)
-    return
-  end
   M.diff_layout = state.layout
   M.review_path = state.selected and vim.fs.joinpath(state.root, state.selected) or nil
   if state.mode == 'history' then
@@ -950,27 +1068,37 @@ function M.restore_review(state)
 end
 function M.diff() if responsive.active() then responsive.git('working') else review('working') end end
 function M.staged() if responsive.active() then responsive.git('staged') else review('staged') end end
-function M.uncommitted()
-  local root = M.project_root()
-  require('browser_review').open(root, { 'uncommitted' }, M.feedback)
-end
-function M.unpushed()
-  local root = M.project_root()
-  require('browser_review').open(root, { 'unpushed' }, M.feedback)
-end
--- All review scopes stay in Changes; Last Turn and Unpushed are explicit peers.
+function M.prepare_commit() responsive.prepare_commit() end
+-- Native Git scopes are independent of optional review plugins.
+M.git_descriptions = {
+  diff = 'Tracked edits not yet staged',
+  staged = 'What the next commit includes',
+  prepare_commit = 'Stage, preview and commit locally',
+  compare_branches = 'Compare two committed versions',
+  commits = 'Changes made by one commit',
+  history = 'Past versions of this file',
+  preview = 'Inspect this block of edits',
+  prev_change = 'Jump to the previous edit',
+  next_change = 'Jump to the next edit',
+  stage = 'Include this block in the commit',
+  blame = 'Who last changed this line',
+}
 function M.change_mode()
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
   local entries = {}
-  if M.last_turn_available() then entries[#entries + 1] = { label = M.last_turn_label() .. ' · editor', action = M.last_turn } end
-  entries[#entries + 1] = { label = 'Unpushed · web', action = M.unpushed }
-  entries[#entries + 1] = { label = 'Uncommitted · web', action = M.uncommitted }
-  entries[#entries + 1] = { label = 'Working · editor', action = M.diff }
-  entries[#entries + 1] = { label = 'Staged · editor', action = M.staged }
-  entries[#entries + 1] = { label = 'Branch · editor', action = M.compare_branches }
-  entries[#entries + 1] = { label = 'Commits · editor', action = M.commits }
-  if M.last_turn_available() then entries[#entries + 1] = { label = 'Last Turn history · editor', action = M.last_turn_history } end
-  responsive.actions(entries, 'Review scope')
+  local state = responsive.active() and responsive.state()
+  local current = state and state.kind
+  if current == 'compare' and (state.compare_title or ''):match('^Commit ') then current = 'commit' end
+  local function option(label, key, kind)
+    entries[#entries + 1] = { label = label .. ' · editor', action = M[key],
+      display = label .. (current == kind and ' · current' or ''),
+      description = M.git_descriptions[key] }
+  end
+  option('Working', 'diff', 'working')
+  option('Staged', 'staged', 'staged')
+  option('Branch', 'compare_branches', 'compare')
+  option('Commits', 'commits', 'commit')
+  responsive.actions(entries, 'Compare changes')
 end
 function M.commits(offset, root, tip)
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
@@ -1015,74 +1143,6 @@ function M.commits(offset, root, tip)
     if count > 50 then entries[#entries + 1] = { label = 'Older commits', action = function() M.commits(offset + 50, root, tip) end } end
     responsive.actions(entries, 'Commits', M.change_mode)
   end))
-end
-function M.browser_review_label(compact)
-  if compact then return 'Review' end
-  return require('browser_review').provider() == 'plannotator' and 'Review · web' or require('browser_review').label()
-end
-function M.browser_review_context()
-  local current = view()
-  local mobile = responsive.active() and responsive.state()
-  local reviewing = mobile and (mobile.kind == 'working' or mobile.kind == 'staged' or mobile.kind == 'compare' or mobile.kind == 'history')
-  local state = reviewing and mobile.review
-    or current and M.review and M.review.tab == api.nvim_get_current_tabpage() and M.review or {}
-  state = state or {}
-  local mode = state.mode
-  if current and not current.left then mode = 'history'
-  elseif current and current.right and current.right.type == require('diffview.vcs.rev').RevType.STAGE then mode = 'staged' end
-  local revisions = { mode == 'staged' and 'staged' or 'working' }
-  if current and current.left and current.left.commit and current.right.commit then
-    revisions = { current.right.commit, current.left.commit }
-  elseif mode == 'compare' and state.revision then
-    local base, target = state.revision:match('^(.-)%.%.(.+)$')
-    if not base or not target then return nil, 'Cannot resolve the current comparison' end
-    revisions = { target, base }
-  elseif mode == 'history' then
-    local commit = state.commit or current and current.cur_entry and current.cur_entry.layout.b.file.rev.commit
-    if not commit then return nil, 'Select a history commit first' end
-    revisions = { commit }
-    if current and current.cur_entry then
-      local left = current.cur_entry.layout.a.file.rev
-      if left.commit then revisions[2] = left.commit end
-    end
-  end
-  return current and current.adapter.ctx.toplevel or state.root or M.project_root(), revisions,
-    current ~= nil or reviewing
-end
-function M.refresh_browser_review()
-  if #api.nvim_list_uis() == 0 then return end
-  if responsive.active() then responsive.update() else M.show_activity() end
-  require('review_notes').refresh()
-  require('last_turn').refresh()
-  vim.cmd.redrawtabline()
-end
-function M.browser_review_available()
-  local root, revisions = M.browser_review_context()
-  return root and require('browser_review').available(root, revisions, M.refresh_browser_review) or false
-end
-function M.review_inbox() vim.cmd('ReviewInbox') end
-function M.review_note() require('review_notes').compose(vim.fn.mode():find('^[vV\22]') ~= nil) end
-function M.review_notes() require('review_notes').list() end
-function M.review_send() require('review_notes').send_selected() end
-function M.review_notes_label() return require('review_notes').label() end
-function M.review_notes_available() return require('review_notes').available() end
-function M.last_turn() require('last_turn').open_latest() end
-function M.last_turn_history() require('last_turn').history() end
-function M.last_turn_files() require('last_turn').files() end
-function M.last_turn_new() require('last_turn').new_changes_action() end
-function M.last_turn_label() return require('last_turn').label() end
-function M.last_turn_available() return require('last_turn').available() end
-function M.inbox_available() return require('browser_review').provider() == 'plannotator' end
-function M.browser_review()
-  local root, revisions, explicit = M.browser_review_context()
-  if not explicit then
-    -- Do not guess a range or open Plannotator directly from an ordinary file.
-    -- Review scope makes Last Turn, Unpushed and the native ranges explicit.
-    M.change_mode()
-    return
-  end
-  if not root then M.feedback(revisions); return end
-  require('browser_review').open(root, revisions, M.feedback)
 end
 function M.compare_branches()
   local root = M.project_root()
@@ -1156,6 +1216,8 @@ end
 
 function M.close_inline()
   local picker = M.inline_picker
+  if picker and picker.preview then require('comparison_source').revoke(picker.preview.win.win) end
+  if picker and picker.list then require('comparison_source').revoke(picker.list.win.win) end
   if picker and not picker.closed then M.capture_review() end
   M.inline_picker = nil
   if picker and not picker.closed then picker:close() end
@@ -1187,9 +1249,6 @@ function M.inline_winbar()
   local wide = api.nvim_win_get_width(win) >= 55
   return ' %<Inline%=%@v:lua.AgentUI.diff_columns@[ ' .. (wide and '↔ ' or '') .. 'Columns ]%X '
     .. '%@v:lua.AgentUI.diff_stack@[ ' .. (wide and '↕ ' or '') .. 'Stack ]%X '
-    .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. M.browser_review_label(not wide) .. ' ]%X ' or '')
-    .. (M.inbox_available() and wide and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
-    .. (M.review_notes_available() and winbar_button('review_notes', responsive.button_label(M.review_notes_label())) .. ' ' or '')
     .. '%@v:lua.AgentUI.close_inline@%#AgentCloseButton#[ × ]%*%X'
 end
 function M.inline_select(index)
@@ -1214,6 +1273,14 @@ function M.inline_diff()
   local left, right = entry.layout.a and entry.layout.a.file.rev, entry.layout.b and entry.layout.b.file.rev
   if not left or not right then return end
   local types = require('diffview.vcs.rev').RevType
+  local source = require('comparison_source')
+  local function endpoint(rev)
+    if rev.type == types.COMMIT then return { source = 'commit', commit = rev.commit } end
+    if rev.type == types.LOCAL then return { source = 'working' } end
+    if rev.type == types.STAGE and (not rev.stage or rev.stage == 0) then return { source = 'index', stage = 0 } end
+  end
+  local metadata = source.metadata(current.adapter.ctx.toplevel, state.mode,
+    endpoint(left), endpoint(right), state.title)
   local args = { '-C', current.adapter.ctx.toplevel, '-c', 'core.quotepath=false',
     'diff', '--no-color', '--no-ext-diff', '--no-textconv' }
   if left.type == types.COMMIT then args[#args + 1] = left.commit end
@@ -1227,10 +1294,37 @@ function M.inline_diff()
   picker = Snacks.picker({ title = 'Inline diff', finder = 'diff', cmd = 'git', args = args,
     cwd = current.adapter.ctx.toplevel, group = true, format = 'file', focus = 'list',
     preview = function(ctx)
+      local ticket = source.begin(ctx.win, api.nvim_win_get_buf(ctx.win))
+      local displayed = metadata
+      if state.mode == 'history' then
+        displayed = source.history_metadata(current.adapter.ctx.toplevel, endpoint(left),
+          right.commit, state.title or 'File history', function() return source.current(ticket) end)
+      end
+      if not source.current(ticket) then return end
+      if not displayed then source.unsupported(ticket, 'Inline comparison metadata is unavailable'); return end
+      local command = { 'git', '--no-replace-objects', '-C', displayed.root, '-c', 'core.quotepath=false' }
+      if displayed.root_commit then
+        vim.list_extend(command, { 'show', '--format=', '--root', '--no-ext-diff', '--no-textconv',
+          '--no-color', displayed.right.commit })
+      else
+        vim.list_extend(command, { 'diff', '--no-ext-diff', '--no-textconv', '--no-color' })
+        if displayed.left.source == 'commit' then command[#command + 1] = displayed.left.commit end
+        if displayed.right.source == 'commit' then command[#command + 1] = displayed.right.commit
+        elseif displayed.right.source == 'index' then command[#command + 1] = '--cached' end
+      end
+      vim.list_extend(command, { '--', ctx.item.file })
+      local result = vim.system(command, { text = false, timeout = 10000 }):wait()
+      if not source.current(ticket) then return end
+      if result.code ~= 0 then source.unsupported(ticket, 'Complete inline patch is unavailable'); return end
+      -- Render the very bytes retained for this selected file comparison, not
+      -- the picker's earlier discovery output or a reconstructed hunk.
+      ctx.item.diff = result.stdout
       if ctx.prev and ctx.prev.file ~= ctx.item.file then state.inline_files[ctx.prev.file] = window_view(ctx.win) end
       require('snacks.picker.preview').diff(ctx)
+      if not source.current(ticket) then return end
       local saved = state.inline_files[ctx.item.file]
       if saved then api.nvim_win_call(ctx.win, function() vim.fn.winrestview(saved) end) end
+      source.publish(ticket, displayed, result.stdout)
     end,
     icons = { files = { enabled = false } },
     previewers = { diff = { style = 'syntax' } },
@@ -1272,6 +1366,8 @@ function M.inline_diff()
     end,
     on_show = function(p)
       M.inline_picker = p
+      local list_ticket = source.begin(p.list.win.win, p.list.win.buf)
+      source.unsupported(list_ticket, 'Select the inline comparison preview')
       api.nvim_buf_attach(p.list.win.buf, false, { on_lines = function()
         vim.schedule(function() M.decorate_inline_list(p) end)
       end })
@@ -1284,7 +1380,11 @@ function M.inline_diff()
         end
       end
     end,
-    on_close = function() if M.inline_picker == picker then M.inline_picker = nil end end,
+    on_close = function()
+      if picker and picker.preview then source.revoke(picker.preview.win.win) end
+      if picker and picker.list then source.revoke(picker.list.win.win) end
+      if M.inline_picker == picker then M.inline_picker = nil end
+    end,
   })
 end
 
@@ -1385,8 +1485,12 @@ local labels = {
 }
 function M.build_menu()
   if next(vim.fn.menu_info('AgentMenu')) then vim.cmd('aunmenu AgentMenu') end
-  local previous
+  local previous, entries = nil, {}
   local function add(section, label, action)
+    local method = action:match('^AgentUI%.([%w_]+)%(')
+    entries[#entries + 1] = { label = label, action = function()
+      if method then M[method]() else responsive.layout_menu() end
+    end }
     -- Terminal popup menus cannot open nested submenus.
     if previous and previous ~= section then vim.cmd('amenu AgentMenu.-' .. section .. '- :') end
     previous = section
@@ -1400,48 +1504,58 @@ function M.build_menu()
   for _, key in ipairs({ 'files', 'find', 'search', 'terminal' }) do
     add('General', labels[key], 'AgentUI.' .. key .. '()')
   end
-  if M.review_notes_available() then
-    add('General', 'Add note', 'AgentUI.review_note()')
-    add('General', M.review_notes_label(), 'AgentUI.review_notes()')
-    add('General', 'Send drafts', 'AgentUI.review_send()')
-  end
   add('General', 'Layout', 'AgentLayout.layout_menu()')
   add('General', 'Codex usage', 'AgentUI.codex_usage()')
   add('General', 'Claude usage', 'AgentUI.claude_usage()')
   for _, key in ipairs({ 'diff', 'staged', 'history' }) do add('Git', labels[key], 'AgentUI.' .. key .. '()') end
-  if M.browser_review_available() then
-    add('Git', 'Review · web', 'AgentUI.browser_review()')
-  end
-  if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end
   if view() then
     for _, key in ipairs({ 'prev', 'next', 'edit_file', 'layout', 'back' }) do add('Review', labels[key], 'AgentUI.' .. key .. '()') end
     add('Review', 'Inline diff', 'AgentUI.inline_diff()')
-    if M.review_notes_available() then add('Review', 'Add note', 'AgentUI.review_note()') end
   end
+  return entries
 end
-function M.more()
-  if responsive.active() then responsive.menu() else M.build_menu(); require('media_preview').popup('AgentMenu') end
+function M.more(surface)
+  if responsive.native_panel() then responsive.panel_menu(surface); return end
+  if responsive.active() then responsive.menu(surface == 'context' and 'file' or nil)
+  elseif #registry.snapshot() > 0 then
+    local batch = registry.begin(api.nvim_get_current_win())
+    local entries = M.build_menu()
+    for _, entry in ipairs(batch and registry.entries(surface or 'general', batch) or {}) do
+      entries[#entries + 1] = entry
+    end
+    responsive.actions(entries, surface == 'context' and 'Context actions' or 'General actions')
+  else M.build_menu(); require('media_preview').popup('AgentMenu') end
 end
 
 function M.render()
+  local panel = responsive.native_panel()
+  if panel then
+    local attached = panels.current()
+    if attached then
+      return '%#StatusLine# %<' .. attached.label:gsub('%%', '%%%%') .. '%=' .. responsive.layout_control()
+    end
+    local name = vim.fn.fnamemodify(api.nvim_buf_get_name(api.nvim_win_get_buf(panel)), ':t')
+    return '%#StatusLine# %<' .. (name ~= '' and name or 'Panel'):gsub('%%', '%%%%')
+      .. '%=%@v:lua.AgentUI.more@[ More ]%X ' .. responsive.layout_control()
+  end
   if responsive.active() and responsive.state() and api.nvim_win_is_valid(responsive.state().win) then
     local state = responsive.state()
     local cursor = api.nvim_win_get_cursor(state.win)
     local pdf = vim.b[api.nvim_win_get_buf(state.win)].media_pdf
     local buf = api.nvim_win_get_buf(state.win)
-    local labels = { files = 'Files', terminal = 'Terminal', working = 'Working changes', staged = 'Staged changes', history = 'File history',
-      lastturn = 'Last Turn' }
-    local text = state.kind == 'compare' and state.compare_title or labels[state.kind]
+    local text = state.kind == 'compare' and state.compare_title or responsive.panel_title(state)
+    if state.kind == 'working' then text = vim.o.columns >= 64 and 'Not staged · files vs staging area' or 'Not staged'
+    elseif state.kind == 'staged' then text = vim.o.columns >= 64 and 'Next commit · staged vs last commit' or 'For next commit' end
     if not text then
       text = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ':t')
-      if text == '' then text = 'Untitled' end
-      text = text .. (vim.bo[buf].modified and ' ● Unsaved' or (vim.bo[buf].modifiable and ' · Saved' or ''))
+      if text == '' then text = 'Untitled' .. (vim.bo[buf].modified and ' ● Unsaved' or '')
+      else text = text .. (vim.bo[buf].modified and ' ● Unsaved' or (vim.bo[buf].modifiable and ' · Saved' or '')) end
     end
     if state.notice then text = state.notice end
     local chrome = responsive.chrome(state)
     local emergency = chrome.top == 0 or (chrome.compact and chrome.toolbar == 0 and vim.o.columns < 24)
     return '%#StatusLine# %<' .. text:gsub('%%', '%%%%') .. (pdf and (' PDF %d/%d'):format(pdf.page, pdf.pages) or '')
-      .. '%=' .. (vim.o.columns >= 60 and (' Ln ' .. cursor[1] .. ' ') or '')
+      .. '%=' .. (vim.o.columns >= 60 and state.kind == 'editor' and not state.start and (' Ln ' .. cursor[1] .. ' ') or '')
       .. (emergency and '[ More ] ' or '') .. (emergency and vim.o.columns < 24 and '' or responsive.layout_control())
   end
   local win = M.edit_win and api.nvim_win_is_valid(M.edit_win) and M.edit_win or api.nvim_get_current_win()
@@ -1458,11 +1572,12 @@ function M.render()
   return '%#StatusLine# %<⑂ ' .. branch:gsub('%%', '%%%%') .. '%=' .. info .. responsive.layout_control()
 end
 
-function M.setup()
+function M.setup(options)
+  local ok, reason = require('presentation').configure(options and options.presentation)
+  M.presentation_error = ok and nil or reason
   _G.AgentUI = M
+  require('comparison_source').setup()
   preview.setup()
-  require('review_notes').setup()
-  require('last_turn').setup()
   require('gitsigns').setup({
     signs = { add = { text = '│' }, change = { text = '│' }, delete = { text = '_' } },
     current_line_blame = false,
@@ -1489,7 +1604,6 @@ function M.setup()
         end
         current.emitter:on('file_open_post', reflow)
         current.emitter:on('files_updated', function()
-          require('browser_review').invalidate(); vim.schedule(M.refresh_browser_review)
           if current.nulled then reflow() end
         end)
       end,
@@ -1536,8 +1650,12 @@ function M.setup()
   vim.opt.laststatus = 3
   vim.opt.statusline = '%!v:lua.AgentUI.render()'
   vim.opt.tabline = '%!v:lua.AgentUI.tabline()'
-  vim.opt.winbar = '%!v:lua.AgentUI.winbar()'
-  vim.cmd('amenu PopUp.Actions <Cmd>lua AgentUI.more()<CR>')
+  -- An empty local winbar inherits a nonempty global value. Keep the default
+  -- empty so native panel chrome can truly have zero header rows; opt ordinary
+  -- windows into the file renderer instead.
+  vim.go.winbar = ''
+  M.sync_winbars()
+  vim.cmd('amenu PopUp.Actions <Cmd>lua AgentUI.more("context")<CR>')
   local map = vim.keymap.set
   map({ 'n', 'i', 't' }, '<D-S-m>', responsive.layout_menu, { desc = 'Choose UI layout' })
   map('n', '<leader>ul', responsive.layout_menu, { desc = 'Choose UI layout' })
@@ -1548,7 +1666,14 @@ function M.setup()
     local horizontal = event == '<ScrollWheelLeft>' or event == '<ScrollWheelRight>'
     map({ 'n', 'i', 'x', 's', 't' }, event, function()
       local win = vim.fn.getmousepos().winid
+      if panels.is_chrome(win) then
+        return panels.capture_wheel(event)
+      end
       if api.nvim_win_is_valid(win) then
+        local state = responsive.state()
+        if not horizontal and state and state.start and win == state.toolbar then
+          return '<Cmd>lua AgentLayout.scroll_start(' .. (event == '<ScrollWheelDown>' and '1' or '-1') .. ')<CR>'
+        end
         if vim.w[win].agent_mobile_toolbar or vim.w[win].agent_mobile_navigation or vim.w[win].agent_mobile_tabs or vim.w[win].agent_mobile_status
           or (responsive.popup and win == responsive.popup.header_win) then return '<Ignore>' end
         if not horizontal and responsive.active() and vim.bo[api.nvim_win_get_buf(win)].filetype == 'neo-tree' then
@@ -1561,6 +1686,18 @@ function M.setup()
   end
   map({ 'n', 'i', 't' }, '<LeftMouse>', function() return M.mouse('left', false) end, { expr = true })
   map({ 'n', 'i', 't' }, '<LeftRelease>', function()
+    if changes_page.press then return '<Cmd>lua require("mobile_changes").pointer("release")<CR>' end
+    if responsive.inline_press then return '<Cmd>lua AgentLayout.inline_pointer("release")<CR>' end
+    if responsive.tab_press then
+      return (vim.fn.mode() == 't' and '<C-\\><C-n>' or '') .. '<Cmd>lua AgentLayout.tab_pointer("release")<CR>'
+    end
+    if responsive.toolbar_press then
+      return (vim.fn.mode() == 't' and '<C-\\><C-n>' or '') .. '<Cmd>lua AgentLayout.toolbar_pointer("release")<CR>'
+    end
+    if M.module_press then return '<Cmd>lua AgentUI.module_activity_pointer("release")<CR>' end
+    if panels.owns_pointer(vim.fn.getmousepos().winid) then
+      return panels.capture_pointer('release')
+    end
     local current = M.panel_drag
     M.panel_drag = nil
     if current and current.panel and api.nvim_win_is_valid(current.panel.winid) then
@@ -1573,12 +1710,24 @@ function M.setup()
       and vim.bo[api.nvim_win_get_buf(pos.winid)].filetype == 'agent-activity' then return '<Ignore>' end
     return '<LeftRelease>'
   end, { expr = true })
+  map({ 'n', 'i', 't' }, '<LeftDrag>', function()
+    if changes_page.press then return '<Cmd>lua require("mobile_changes").pointer("cancel")<CR>' end
+    if responsive.inline_press then return '<Cmd>lua AgentLayout.inline_pointer("cancel")<CR>' end
+    if responsive.tab_press then return '<Cmd>lua AgentLayout.tab_pointer("cancel")<CR>' end
+    if responsive.toolbar_press then return '<Cmd>lua AgentLayout.toolbar_pointer("cancel")<CR>' end
+    if M.module_press then return '<Cmd>lua AgentUI.module_activity_pointer("cancel")<CR>' end
+    if panels.owns_pointer(vim.fn.getmousepos().winid) then return panels.capture_pointer('cancel') end
+    return '<LeftDrag>'
+  end, { expr = true })
   map({ 'n', 'i', 't' }, '<2-LeftMouse>', function() return M.mouse('left', true) end, { expr = true })
   map({ 'n', 'i', 't' }, '<RightMouse>', function() return M.mouse('right', false) end, { expr = true })
-  vim.api.nvim_create_user_command('Changes', M.diff, { desc = 'Open working changes' })
-  vim.api.nvim_create_user_command('ReviewScope', M.change_mode, { desc = 'Choose a review scope' })
-  vim.api.nvim_create_user_command('Review', M.browser_review, { desc = 'Open browser review for the current scope' })
-  vim.api.nvim_create_user_command('ReviewUncommitted', M.uncommitted, { desc = 'Review all uncommitted changes' })
+  if vim.fn.exists(':Changes') ~= 2 then
+    api.nvim_create_user_command('Changes', M.diff, { desc = 'Open working changes' })
+  end
+  -- Historical native-Git alias; never replace a user/plugin-owned command.
+  if vim.fn.exists(':ReviewScope') ~= 2 then
+    api.nvim_create_user_command('ReviewScope', M.change_mode, { desc = 'Choose a native Git scope' })
+  end
   map('n', '<leader>gd', M.diff, { desc = 'Working diff' })
   map('n', '<leader>gs', M.staged, { desc = 'Staged diff' })
   map('n', '<leader>gh', M.history, { desc = 'File history' })
@@ -1588,6 +1737,18 @@ function M.setup()
   map('t', '<Esc><Esc>', '<C-\\><C-n>', { desc = 'Leave terminal input' })
   map('t', '<D-v>', function() api.nvim_paste(vim.fn.getreg('+'), true, -1) end, { desc = 'Paste into terminal' })
   local group = api.nvim_create_augroup('AgentUI', { clear = true })
+  api.nvim_create_autocmd('WinLeave', { group = group, callback = function()
+    local win = api.nvim_get_current_win()
+    if not contexts.is_chrome(win) then M.module_activity_source = win end
+  end })
+  local winbars_pending = false
+  local function sync_winbars_later()
+    if winbars_pending then return end
+    winbars_pending = true
+    vim.schedule(function() winbars_pending = false; M.sync_winbars() end)
+  end
+  api.nvim_create_autocmd({ 'WinNew', 'WinEnter', 'BufWinEnter' }, { group = group, callback = sync_winbars_later })
+  api.nvim_create_autocmd('OptionSet', { group = group, pattern = 'winbar', callback = sync_winbars_later })
   api.nvim_create_autocmd('BufModifiedSet', { group = group, callback = function(args)
     if M.review_buffers and M.review_buffers[args.buf] and vim.bo[args.buf].modified then
       vim.bo[args.buf].buflisted = true
@@ -1599,7 +1760,7 @@ function M.setup()
   for _, buf in ipairs(api.nvim_list_bufs()) do
     if vim.bo[buf].buftype == 'terminal' then vim.bo[buf].buflisted = false end
   end
-  api.nvim_create_autocmd('WinEnter', { group = group, callback = function()
+  api.nvim_create_autocmd({ 'WinEnter', 'BufEnter' }, { group = group, callback = function()
     if vim.bo.buftype == '' and not view() then M.edit_win = api.nvim_get_current_win() end
   end })
   api.nvim_create_autocmd('VimResized', { group = group, callback = function()
@@ -1617,12 +1778,9 @@ function M.setup()
       if vim.bo.buftype == '' and vim.fn.mode() == 'n' then vim.cmd.checktime() end
     end,
   })
-  api.nvim_create_autocmd({ 'FocusGained', 'BufWritePost', 'DirChanged', 'ShellCmdPost', 'FileChangedShellPost' }, {
-    group = group, callback = function() require('browser_review').invalidate(); vim.schedule(M.refresh_browser_review) end,
-  })
-  api.nvim_create_autocmd('CursorHold', { group = group, callback = function() vim.schedule(M.refresh_browser_review) end })
   responsive.setup(M)
-  vim.schedule(function() require('review_notes').refresh() end)
+  require('mobile_dialog').setup(responsive)
+  return true
 end
 
 return M

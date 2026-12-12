@@ -1,0 +1,22 @@
+{
+  "scope": "API 1 kit target observations of migrated host components and existing adapters. SKIP is not parity.",
+  "families": [
+    {"name":"Button / Toggle","source":"layout_ui.button_lines; panel_chrome","tokens":["AgentWinBarButton","Comment"],"coverage":"real button; toggle semantics not implemented"},
+    {"name":"NavItem","source":"panel_chrome; agent_ui.render_activity","tokens":["AgentActivityActive"],"coverage":"real selected DEMO module; strict native-grid focus/press paint distinctions"},
+    {"name":"ActionBar","source":"panel_chrome.draw_native","tokens":["AgentWinBarButton"],"coverage":"real priority and overflow; measured content window"},
+    {"name":"Menu","source":"layout_ui.actions; Snacks picker","tokens":["Visual","Comment"],"coverage":"0/1/30; zero must render inert No actions available at card heights 1/2/3; disabled last item"},
+    {"name":"ListRow","source":"Snacks native picker list","tokens":["Visual"],"coverage":"real selection and keyboard scroll; Files tree not certified"},
+    {"name":"Card","source":"tessera_jira.renderer","tokens":["TesseraJiraButton","TesseraJiraMobileButton"],"coverage":"SKIP: selected module adapter fixture pending"},
+    {"name":"StatusNotice","source":"panel_chrome handle:update status binding; presentation","tokens":["DiagnosticInfo","DiagnosticWarn","DiagnosticError","DiagnosticOk"],"coverage":"real persistent warning publication, native details activation, invalid binding rejection and removal; feature busy transitions remain uncovered"},
+    {"name":"Dialog / Sheet","source":"layout_ui.actions picker shell; notes_panel","tokens":["NormalFloat","FloatBorder"],"coverage":"real picker shell; notes sheet SKIP"},
+    {"name":"Input","source":"vim.ui.input native implementation","tokens":["Normal"],"coverage":"real editable native input"},
+    {"name":"Diff / Note annotation","source":"tessera_review.panel; notes_panel","tokens":["DiffAdd","DiffDelete","DiffChange"],"coverage":"SKIP: source-preserving note/diff composition pending; illustrative text is not an annotation"}
+  ],
+  "expected_mismatches": [
+    "ASCII and icon-off presentation capability absent",
+    "Review standalone Actions/Tab header differs from host bands/F6",
+    "Jira standalone styling and Tab contract differ from host",
+    "Loading labels do not establish visible feature busy state",
+    "Terminal indexed/inherited colors lack known physical palette"
+  ]
+}

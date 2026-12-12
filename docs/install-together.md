@@ -13,19 +13,34 @@ The supported installation target is macOS with zsh. Keep each checkout in a per
 
 A manual review needs no agent login. Select Codex or OpenCode and its official Plannotator integration only if you want comments delivered to an agent. This is a separate connection step, not a dependency of installing the editor or viewing a diff. Review source installation builds the Rust runtime; editor-only installation does not require Rust. A compatible existing executable can be selected explicitly with TESSERA_REVIEW_RUNTIME.
 
+## Optional Neovim plugins
+
+The installer choices above configure the editor, command-line tools and
+browser preference. In this development version, the independent Review
+plugin is loaded separately. Check that your Review checkout contains
+`nvim/README.md` and follow it for UI Core, presentation and runtime
+requirements. If that directory is absent, the checkout does not ship the
+plugin. Do not load both the bundled legacy Review commands and their
+independent replacements.
+
+Jira and Agent also require their own plugin setup. No sibling directory
+is discovered automatically. To check the editor alone, open a Git worktree
+with `NVIM_UI=mobile nvim` and tap **Changes**. To check the optional CLI
+in a new shell, run `pln --help`. Neither check tests agent delivery.
+
 ## Install separately
 
 Editor:
 
 ```sh
-git clone https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
+git clone -b mobile-ide https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
 sh "$HOME/tessera-nvim/scripts/install.sh"
 ```
 
 Review:
 
 ```sh
-git clone https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
+git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
 sh "$HOME/tessera-review/scripts/install.sh"
 ```
 
@@ -38,8 +53,8 @@ Installing Review does not change an existing editor configuration. Installing t
 After completing the editor prerequisites:
 
 ```sh
-git clone https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
-git clone https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
+git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
+git clone -b mobile-ide https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
 sh "$HOME/tessera-nvim/scripts/install.sh" --with-review "$HOME/tessera-review"
 ```
 

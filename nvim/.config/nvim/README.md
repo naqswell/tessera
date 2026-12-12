@@ -6,6 +6,20 @@ Launch a project with `nvim /path/to/project`.
 ## Desktop layout
 
 The left activity bar contains Files, Search, Changes, Inbox, Terminal, Usage, and More. Review lives in the file/Changes bar and in More, not as a duplicate rail entry.
+When an optional plugin provides `:Jira`, a text **Jira** action also appears in
+the desktop activity bar and More → General on mobile (and desktop More).
+It opens Jira from the editor's file/window context, not the sidebar or menu.
+The Jira plugin owns project binding and reports missing bindings. Without
+`:Jira`, these entries are absent; the host does not install or configure Jira.
+The entry uses the existing activity-bar styling. Its selected state follows
+the current marked `tessera_jira` panel rather than the last button clicked;
+More labels the current view `Jira ✓`. Desktop keeps the slim activity rail
+beside the original panel window, with Jira visibly highlighted. Mobile keeps
+the panel full-width; the status-line **More** opens the existing General
+actions menu with `Jira ✓`, Layout, and Close panel.
+`tests/check_jira_entry.lua` uses a local command stub to check optional entry
+visibility, mouse targets at 40/35 columns, selected-view labels, and original
+file/window scope from the sidebar and mobile Files menu, without Jira access.
 Explorer sits beside it, file tabs sit above the editor, and the terminal docks below the editor.
 Drag panel borders to resize them.
 
@@ -41,6 +55,15 @@ Other popups also have framed close buttons. Clicking outside dismisses them.
 On mobile, the first outside tap only dismisses the popup; desktop clicks can continue to the panel underneath.
 Dismissing a file dialog cancels the operation.
 
+Empty action menus show **No actions available** (the Open files menu retains
+**No open files**). This is a non-actionable placeholder, not a disabled action
+or selected item: Enter and mouse clicks do nothing; Escape and Close dismiss
+normally. The placeholder follows the menu's one-, two- or three-row card height.
+`tests/check_empty_menu.lua` verifies the real picker, native input, focus/view
+restoration and resource cleanup. The empty-menu fix also passed `check_mouse`,
+`check_mobile`, `check_layout_state`, `check_module_registry_ui` and
+`check_panel_chrome`; independent review of this scoped fix remains pending.
+
 Unmodified buffers reload after changes on disk. Modified buffers retain conflict checks when an external tool edits the same file.
 
 ## Phone and small-window layout
@@ -52,34 +75,111 @@ The different thresholds prevent repeated switching near the boundary. An open s
 The layout uses terminal dimensions, so it adapts to different phones, rotation, zoom, and keyboard-driven resizing. While a menu is open, Left/Right move focus between the menu, toolbar, tabs, bottom navigation and status without closing it; Up/Down move through the focused menu, and Enter activates the focused control. In the toolbar, tabs and bottom navigation, Left/Right move between their controls and Up/Down switch interface elements.
 It does not identify a phone model. A short desktop terminal can also trigger Mobile.
 
+Opt-in native application panels (for example Jira) keep their original window
+and input handlers at every size, without the file toolbar or Explorer. Desktop
+retains the activity rail; Mobile gives the native panel the full width. Plugins
+must set `vim.b[buf].tessera_panel = true` before displaying their buffer or firing
+its FileType event, give it a meaningful name, and open it in a dedicated native
+tab/window. This is not a general exemption for scratch buffers. Switching back
+to a file tab restores its layout and applies the selected Auto/Mobile/Desktop
+mode; panel tabs do not replace that tab's saved file state.
+If attachment happens after mobile chrome was created in the new tab, that
+tab's host-owned floating windows are retired without replacing the native
+panel window or changing another tab's saved layout.
+
+An optional panel renderer can query `_G.AgentLayout.native_panel_mobile()` for
+the current panel tab's effective layout, including explicit Mobile at wide
+widths. Feature-detect the global and method so the plugin also works standalone.
+The host emits `User TesseraPanelLayoutChanged` after initial panel layout and
+effective mode changes, with `event.data = { buf, win, mode }`; `mode` is
+`mobile` or `desktop`. Native window resize events still cover size changes
+within the same mode.
+
+Modules may opt into `AgentLayout.attach_panel` version 1 for a fixed normal
+chrome split above their original content window. The menu, origin or Back,
+module title and return/close controls stay fixed above primary actions
+and Actions overflow. F6 enters chrome; arrows/Tab navigate, Enter activates,
+and Escape returns to content. Files uses the captured origin exactly; returning
+to the module reuses its view without fetching. See
+[the panel chrome contract](../../../docs/panel-chrome.md) for the API, capacity,
+input guards, and cleanup rules. Legacy marked panels without attachment keep
+their existing native layout.
+
+Fixed-panel interaction requires the separately selected **Tessera UI Core
+API 1** checkout on runtimepath before host startup. It is not installed or
+downloaded automatically. Without a compatible core, attachment returns nil
+with a diagnostic; ordinary file editing stays available and persisted state
+is untouched. There is no bundled Store fallback. See
+[the integration and explicit launch contract](../../../docs/ui-core-integration.md).
+
+`tests/check_native_panel.lua` attaches a UI at 35/40-column mobile and
+100/160-column desktop sizes and checks
+native window/buffer identity, cursor and scroll preservation, mouse release,
+wheel scrolling, layout changes, and return to the original file tab.
+Both immediate attachment and attachment after scheduled mobile initialization
+are covered.
+The native-panel and Jira-entry checks load `tests/panel_test_init.lua` before
+startup to disable Markdown parser installation and load an explicitly supplied
+`TESSERA_TEST_UI_CORE` checkout. They run the real host
+and UI in core-only XDG sandboxes without downloads or a narrow-screen bootstrap
+hit-enter prompt. Parser installation and media rendering are separate checks;
+these panel regressions do not certify either.
+
 In Mobile, one main panel takes the full width:
 
-- Files opens a tree with large three-row file cards. Tapping a file returns to the editor.
+- A single empty unnamed editor with room for large controls shows Files and
+  the project name. In a Git project tap `↻` on the title to refresh. Changes
+  counts unstaged tracked files; Git lists staged, new and conflicted files.
+  Review shows drafts (`◆`) and open remarks (`!`), Jira the selected issue,
+  and Agent the assigned session's turn status when available. Enable
+  `vim.g.tessera_project_status = true` for fresh local plugin reads on
+  entry and focus; otherwise modules can show cached data until you refresh.
+  The dashboard puts Git above file actions, other modules and Usage. Scroll or tap Next/Previous
+  when needed. Typing starts in the same buffer.
+- A module opened from this start screen offers `←` to return without closing
+  its reader. Use `× Close` in the menu to dispose of the panel.
+- Files shows the current folder and `←` instead of hidden editor tabs.
+  `←` returns to the project start or previous editor; `↑ Up` goes to the parent folder.
+  Tapping a file opens it in the editor.
 - Search opens without a side-by-side preview.
 - Terminal uses the same main area and keeps its shell process when you switch away.
 - Git reviews use a single diff buffer with file names.
 
-Closing the current file opened from Files returns to that directory, selection, and scroll position.
+For a file opened from Files, `←` restores the saved directory, selection and
+scroll position without closing the buffer. Explicit Close file also returns there.
 Cancelling a close with unsaved changes keeps the editor open. Closing a background tab does not change the active panel.
 
-File tabs are three rows tall with a separate close target up to six columns wide.
+File tabs are three rows tall with a separate Back or Close target up to six columns wide.
 Below 11 terminal rows, tabs use two rows. Paging arrows move through tabs, duplicate names include a parent folder, and shortened labels keep the extension.
 `●` marks unsaved changes. Closing an unsaved file requires confirmation.
 
 ### Actions and navigation
 
-Files and, when changes are available, browser review are the first actions in the top toolbar.
-Editor and Up live in a separate bottom navigation bar above the status line:
-
-- Editor stays on the left in Terminal and Git reviews and returns to the editor. Very narrow windows label it Code.
-- Files has no separate Editor button. Tap Files again to return. When the toolbar is hidden, a single Files toggle appears in the bottom bar; More → General → Files also works.
-- Up appears beside it in Files and opens/selects the parent directory.
-- The navigation bar is hidden in the editor.
-- It remains visible in low windows where there is room for its three-row buttons.
-- In an extremely short window, navigation falls back to the menus.
-
-On low screens, Files and Terminal hide their tabs and top action toolbar.
-Git reviews keep their Branch and browser review actions available even in a low window.
+At 26+ columns in the full-height layout, Files, the editor, Terminal
+and Git share the same top-left `≡` and `Files` targets. The start screen
+extends Files to the left edge without moving its label. `≡` opens General;
+More in the second row opens actions for the current view. In a Git repository,
+tap Changes directly from the start list, Files, editor or Terminal. The diff
+shows working-tree changes against the index. Tap Staged to see staged changes,
+then Working to switch back. The arrow returns to the originating view.
+For several files, Changes first shows a list with added and removed line
+counts. Tap either line of a file to inspect it. `↑` and `↓` jump between
+changed blocks, `‹ File` and `File ›` switch files, and `←` returns to the
+list. One file opens directly. For multiple edits, tap the `▾` filename
+or **More → Jump to edit**. Large maps group edits into ranges. `L` is
+the new line; `Old L` is a deletion. Back restores the selected group.
+Maps require a complete unified patch within the 500,000-byte preview limit.
+With Review enabled, tap `All ▾` to filter by locally loaded comments;
+open Drafts to refresh them. **Seen** records progress for the displayed
+file revision; **N unseen ›** resumes across the full comparison. Last
+Turn shows changes observed during the assigned session's iteration.
+Files, Terminal and Git replace editor tabs with the current title and a
+right-aligned `←`. Back preserves the originating file, tree position or shell.
+In Files, Up below the tree navigates to the parent directory. On short screens
+Back moves to the bottom bar; when even that does not fit, use More → General → Back.
+Tab actions require a stationary release on the same target.
+Closing a modified file offers Keep editing or Discard changes and close.
+An edit after the prompt opens invalidates that discard request.
 The editor can also collapse its action toolbar to leave room for content.
 More stays reachable from the file-tab area or status line. More → General → Show toolbar temporarily restores the editor's toolbar; typing hides it again.
 
@@ -94,16 +194,20 @@ Desktop Explorer keeps ordinary single-row entries.
 
 ### More
 
-More has File and General sections; File is selected initially.
+More opens the current context (File, Files, Terminal or Git) and offers General.
+The project start needs no More menu. Git offers Compare and Commits;
+Terminal separates Paste from Enter and Stop.
 
 In the editor, File starts with Save, Copy full path, and Copy relative path, followed by reopening a closed file, Save as, New file, and Close file.
 Image/PDF files show viewing actions instead of an editable-file Save action.
 
-In Files, path copying comes first, followed by file creation, rename, delete, and refresh.
+Files puts creation on the toolbar. More includes rename, refresh and path
+copying; Delete comes last among file operations and requires confirmation.
+The current root cannot be renamed or deleted. Save or close modified files
+before renaming or deleting them or a containing directory.
 File Copy/Cut/Paste operations have their own Clipboard submenu.
 
-General contains Files, Find, Search, Terminal, Changes, Compare branches, Browser review, Git actions, Layout, and Usage.
-Navigation is kept out of these action lists when the dedicated navigation bar is available.
+General contains Files, Find, Search, Terminal, Changes, Git actions, Layout, Usage and available modules.
 Nested-menu Back appears at the left of the popup header; Next shows the page number.
 Menu items and header controls are clickable across their full frames.
 
@@ -142,13 +246,32 @@ Clipboard permissions and OSC 52 support depend on the client.
 
 ## Changes and branch comparison
 
-Changes opens working-tree changes. Use **Scope → Last Turn / Unpushed / Uncommitted / Working / Staged / Branch / Commits** to switch comparisons within Changes. Entries ending in **· editor** open in Neovim; entries ending in **· web** open stock Plannotator. The browser action is named **Review · web**. On phones, the same list is under **More → Review scope**; More → General groups navigation, Review, Notes and tools instead of repeating each scope.
+**Changes → Compare** switches what the diff shows. Working compares tracked files
+on disk with the staging area; Staged shows what would go into the next commit.
+Branch compares two branch tips without local edits. Commits shows the changes
+made by a selected commit. The optional Review plugin owns its separate review
+choices and code comments. Tap a saved line, then `[+]` or **Comment** to write.
+`◆ 1` marks one draft on this line. **Save draft** does not send it.
 Git versions are read-only; editing the working file is a separate action.
+
+### Prepare a local commit
+
+Open **Git → Prepare commit**, or **Review → Commit check → Prepare**
+when the optional Review plugin is present. Tap one or more file rows and
+choose **Stage N** to include whole files from disk. **Unstage N** removes
+them from the next commit while keeping the files on disk. A partially
+staged file has two rows; staging it replaces the partial selection.
+
+**Message** saves a one-line draft in memory for this worktree and branch.
+**Preview** shows the branch, message, all staged paths and Git's staged
+diff. Use **Edit** or Back to revise it. **Commit… → Commit** creates a
+local commit; Cancel keeps the preview. Git hooks and signing still apply.
+After an error, inspect Git status before retrying. No push is requested.
 
 From Neovim:
 
 - `:Changes` or `Space g d` opens the working diff.
-- `:ReviewScope` or the Scope control opens the comparison list.
+- `:ReviewScope` or the Compare control opens the comparison list.
 - `:LastTurn` opens the latest captured agent turn.
 - `:ReviewUnpushed` / `:ReviewUncommitted` open the corresponding browser review directly.
 - `:Review` opens browser review for the current Changes scope.
@@ -178,7 +301,7 @@ Drag the right edge of the Changes list to see longer paths.
 The width survives Columns / Stack / Inline and Desktop / Mobile changes.
 The activity bar stays at the far left after Diffview rebuilds its windows.
 
-To compare branches, use **Changes → Scope → Branch** (mobile: **More → Review scope → Branch**) or desktop More → Compare branches.
+To compare branches, use **Changes → Compare → Branch** or desktop More → Compare branches.
 Choose a local or remote branch. The comparison uses that branch's tip and the current HEAD; uncommitted and unsaved edits are excluded.
 It does not check out a branch or change working files.
 
@@ -190,7 +313,7 @@ Empty or still-loading diffs do not offer unsafe layout switches.
 Inline selects a file with one click. Switching back to Columns / Stack retains that selection.
 Its close button exits the Inline view.
 
-In **Changes → Scope → Commits**, select a commit to see its changed files and diff. The list follows the current HEAD history, with Older/Newer commits for additional pages; selecting a commit never checks it out. Initial commits compare against the empty tree; merge commits compare against their first parent. **Review** opens that exact comparison in Plannotator.
+In **Changes → Compare → Commits**, select a commit to see its changed files and diff. The list follows the current HEAD history, with Older/Newer commits for additional pages; selecting a commit never checks it out. Initial commits compare against the empty tree; merge commits compare against their first parent.
 
 Desktop More → File history remains available for history limited to the current file.
 Tab / Shift-Tab and More → Prev file / Next file move between review entries.
@@ -203,6 +326,13 @@ Viewing an unrelated temporary file does not replace the saved project root.
 Use `:cd /path/to/repository` to select a project when starting from a file outside Git.
 
 ## Browser review: Plannotator
+
+**Which integration are you using?** The following browser, notes and Last
+Turn sections describe the bundled integration in older checkouts. In the
+modular development version, follow the [plugin setup notes](../../../docs/install-together.md#optional-neovim-plugins)
+and the Review checkout's `nvim/README.md`. Commands, shortcuts and toolbar
+positions below are specific to the bundled version. With browser review
+off, the optional plugin's **Review** opens the editor hub.
 
 Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the independent Tessera Review command (`pln`). The primary desktop action is **Review** in the file/Changes bar; **Inbox** stays in the activity bar and opens the worktree discussion. On the phone, Inbox moves to More so the first row stays readable: 24 columns show **Review**, **Drafts N**, **More**; 32/40 columns add **Files**.
 

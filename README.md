@@ -1,29 +1,38 @@
 # Tessera Neovim
 
+**Mobile IDE development branch.** [Try the six-module demo](https://github.com/naqswell/tessera-agent#mobile-demo)
+in a temporary project with synthetic Jira data. Use the matching
+[Review branch](https://github.com/naqswell/tessera-review/tree/mobile-ide)
+for editor comments. For the regular installation see [main](https://github.com/naqswell/tessera-nvim/tree/main).
+
 A mouse-friendly Neovim setup for macOS with a VS Code / IntelliJ IDEA-inspired layout.
 The same configuration adapts to desktop windows and phone terminals.
 
-[Install on macOS](#installation) · [Choose optional modules](docs/install-together.md) ·
-[Phone controls](nvim/.config/nvim/README.md#phone-and-small-window-layout) ·
-[Update](#updates-and-versions) · [Restore your configuration](#restore-a-previous-configuration)
+Start with [installation](#installation), [choosing modules](docs/install-together.md)
+or the [phone controls](nvim/.config/nvim/README.md). Use the documentation
+from the same revision as your checkout.
 
-## First comparison
+### Try a local comparison
 
-After installation, open a Git worktree with a saved, unstaged change to a
-tracked file. To try the phone layout from a desktop terminal:
+From a Git worktree with a saved change to a tracked file:
 
 ```sh
-git diff --stat
-NVIM_UI=mobile nvim .
+NVIM_UI=mobile nvim
 ```
 
-Open **Changes** to inspect the diff. If `git diff --stat` is empty,
-check `git diff --cached --stat` and choose **More → Review scope → Staged · editor**
-for staged changes. The editor comparison needs neither an agent nor a browser.
+Tap **Changes**. Choose a file if there are several. Tap **▾** in the
+filename or **More → Jump to edit** for a file with multiple edits. Pick
+a range and then a line. **←** returns to the list or the previous screen.
+**Staged** shows what is in the index. Reading either view needs no agent.
 
-For local comments, install [Tessera Review](docs/install-together.md).
-Select a saved line, choose **Add note**, enter a comment and tap **Save draft**.
-Open **Drafts** to check the path and excerpt. Saving does not send a message.
+### Optional modules in this development checkout
+
+The editor owns Files, Git comparisons and **Prepare commit**. The independent
+Review plugin adds comments, reading progress, Last Turn and **Commit check**.
+Jira and Agent are separate integrations. Their buttons appear only when
+configured. `--with-review` installs the Review CLI and selects the browser
+provider; it does not load these Neovim plugins. See the
+[module setup notes](docs/install-together.md#optional-neovim-plugins).
 
 ## Features
 
@@ -32,9 +41,9 @@ Open **Drafts** to check the path and excerpt. Saving does not send a message.
 - Git reviews with single-click files and folders, branch comparison, file history, and Columns / Stack / Inline views.
 - Adaptive tree indentation and a mouse-resizable Changes panel. Review state survives layout changes.
 - An optional browser review button: enable Plannotator. It follows the current working, staged, branch, or history comparison and hides when empty.
-- Local review notes in ordinary files and either diff side, including deleted lines and selected commits. **Drafts** groups comments for explicit delivery to the assigned agent.
-- **Last Turn** in Changes: running refresh, frozen completion, history and explicit **New changes**, with snapshots that leave the real Git index, HEAD and branch untouched.
-- Large phone controls and file cards, with Up in Files and Editor in Terminal / Changes kept in a separate fixed navigation bar.
+- With Review: draft comments on saved files or either diff side, including deleted lines. **Save draft** never sends.
+- With Review and capture configured: **Last Turn** shows observed changes during an iteration without changing the Git index, HEAD or branch.
+- Large phone controls, file cards and a Back action that preserves the previous view.
 - Image and PDF tabs, rendered Markdown, and the terminal's ANSI color palette.
 - Codex and Claude usage reports using your own account data.
 
@@ -56,7 +65,7 @@ Rex and AI accounts are optional integrations. Nerd Fonts are not required.
 ## Installation
 
 ```sh
-git clone https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
+git clone -b mobile-ide https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
 cd "$HOME/tessera-nvim"
 sh scripts/install.sh
 ```
@@ -116,7 +125,7 @@ Recommended composition: Changes / Diffview inside Neovim, Plannotator in the br
 The editor works on its own. For a combined installation, clone both modules and call the editor's installer with the selected local Review checkout:
 
 ```sh
-git clone https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
+git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
 # Reuse the tessera-nvim checkout installed above:
 sh "$HOME/tessera-nvim/scripts/install.sh" --with-review "$HOME/tessera-review"
 ```
@@ -131,9 +140,9 @@ sh scripts/install.sh --browser-review none
 
 Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera-review) command; the editor installer only runs that module installer when --with-review PATH is explicitly selected; it never clones a repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
 
-Use **Scope** in Changes or **More → Review scope** on a phone. Choose **Commits · editor** to inspect a commit, then use Review for that exact comparison. Merge commits compare against their first parent; selection does not check out or edit the worktree.
+Use **Changes → Compare** or **More → Compare changes** to switch scope. Select a commit to inspect its files and diff. Merge commits compare against their first parent; selection does not check out or edit the worktree.
 
-The browser action is **Review**. Open **Inbox** from More on a phone or the desktop activity bar to see the worktree discussion.
+With the Review plugin and browser provider enabled, **Review** opens the browser workflow and **Review hub** opens the editor overview. On a phone, find **Inbox** in General.
 
 Choose a comparison in Neovim, then press **Review**. On an ordinary file Review opens the explicit Review scope list; inside an explicit Changes range it opens Plannotator for that exact range. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
 
@@ -141,7 +150,7 @@ On first **Review**, choose an explicitly connected agent for this worktree, or 
 
 Use the ordinary Plannotator diff and **Send Feedback**. Global, file and line comments reach the assigned session through Tessera Review's foreground adapter and native Inbox. No Threads navigation, copied prompts or browser UI changes are required. The browser title includes the recipient prefix. Native Approve notifies that recipient; Dismiss and empty feedback send nothing. Native Inbox acceptance and successful agent processing are separate states; `:BrowserReviewResult` retains output/receipt details.
 
-**Editor notes** work without the browser. Choose **Add note** on a saved file or either side of a diff, including deleted lines and selected commits. **Send note** saves and opens confirmation for that comment alone. For a batch, open **Drafts**, check the included comments and recipient, then choose **Send N notes**. **Code changed** flags an outdated excerpt. If delivery is unconfirmed, **Retry** reuses the original receipt. See [editor notes](https://github.com/naqswell/tessera-review/blob/main/docs/editor-notes.md).
+With editor notes enabled, tap a saved line, **[+] → Save draft**, then open **Drafts**. Check the original excerpt and recipient before explicitly sending selected comments. A changed excerpt is marked **Code changed**. Retrying an unconfirmed delivery reuses the original receipt. See [editor notes](https://github.com/naqswell/tessera-review/blob/main/docs/editor-notes.md).
 
 Arbitrary historical ranges remain exact static snapshots and use the same final-feedback adapter; no different range is substituted. Without an assignment review is local. A disconnected assigned recipient is an explicit failure, with no fallback to another session. See [manual feedback](https://github.com/naqswell/tessera-review/blob/main/docs/manual-feedback.md) for setup, statuses and same-key retry.
 

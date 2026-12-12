@@ -79,6 +79,7 @@ local function choose(label)
 end
 local function toolbar(key)
   local point = lua([[local s=AgentLayout.state()
+    for _,c in ipairs(s.tab_controls or {}) do if ...=='editor' and c.editor==s.kind then return {s.tabs,2,c.last} end end
     for _,c in ipairs(s.controls) do if c.key==... then return {s.toolbar,2,c.first+1} end end
     for _,c in ipairs(s.nav_controls or {}) do if c.key==... then return {s.navigation,(s.nav_padding or 0)+2,c.first+1} end end
     error('No toolbar control: '..(...))]], key)
@@ -99,9 +100,9 @@ end
 local ok, err = pcall(function()
   rpc('nvim_ui_attach', 220, 45, { rgb = true })
   lua('AgentUI.open_file(...,true)', root .. '/sample.txt')
-  -- Open the explicit Review scope, then select the branch with a real mouse click.
+  -- Open the native Git scope, then select the branch with a real mouse click.
   lua('AgentUI.change_mode()')
-  wait("return AgentLayout.popup and AgentLayout.popup.title=='Review scope'")
+  wait("return AgentLayout.popup and AgentLayout.popup.title=='Compare changes'")
   choose('Branch · editor')
   wait("return AgentLayout.popup and AgentLayout.popup.title=='Compare feature with branch'")
   assert(lua([[local labels={}; for _,e in ipairs(AgentLayout.popup.entries) do labels[e.label]=true end
@@ -250,7 +251,17 @@ local ok, err = pcall(function()
   toolbar('more'); control('section_general'); choose('Changes · editor')
   wait([[local s=AgentLayout.state(); return s.kind=='working'
     and table.concat(vim.api.nvim_buf_get_lines(s.patch,0,-1,false),'\n'):find('+DIRTY_IGNORE',1,true)~=nil]])
-  toolbar('more'); control('section_general'); choose('Review scope'); choose('Branch · editor')
+  toolbar('change_mode')
+  wait([[local p=AgentLayout.popup
+    if not p or p.title~='Compare changes' or p.card_height~=4 then return false end
+    local win=p.picker.list.win.win
+    local text=table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win),0,-1,false),'\n')
+    return text:find('Working · current',1,true) and text:find('Tracked edits not yet staged',1,true)
+      and text:find('What the next commit includes',1,true) and text:find('Compare two committed versions',1,true)
+      and text:find('Changes made by one commit',1,true)]])
+  click(lua('return AgentLayout.popup.picker.list.win.win'),3,5)
+  wait("return not AgentLayout.popup and AgentLayout.state().kind=='working'")
+  toolbar('more'); control('section_general'); choose('Git scope'); choose('Branch · editor')
   wait("return AgentLayout.popup and AgentLayout.popup.title=='Compare feature with branch'")
   control('dismiss')
   wait("return not AgentLayout.popup and AgentLayout.state().kind=='working'")
@@ -262,20 +273,25 @@ local ok, err = pcall(function()
   wait('return AgentLayout.popup ~= nil')
   control('section_general')
   wait("return AgentLayout.popup and AgentLayout.popup.section=='general'")
-  choose('Review scope'); choose('Branch · editor')
+  choose('Git scope'); choose('Branch · editor')
   wait("return AgentLayout.popup and AgentLayout.popup.title=='Compare feature with branch'")
   choose('main · local')
+  wait([[local s=AgentLayout.state();return s.changes and not s.changes.index
+    and vim.api.nvim_buf_get_lines(s.patch,0,1,false)[1]==' 8 files   +8  −8']])
+  click(lua('return AgentLayout.state().win'), 2, 5)
   wait([[local s=AgentLayout.state(); return s.kind=='compare'
     and table.concat(vim.api.nvim_buf_get_lines(s.patch,0,-1,false),'\n'):find('+FEATURE',1,true)~=nil]])
   lua([[local s=AgentLayout.state(); local text=table.concat(vim.api.nvim_buf_get_lines(s.patch,0,-1,false),'\n')
     assert(text:find('-BASE',1,true) and not text:find('DIRTY_IGNORE',1,true))
+    assert(not text:find('FEATURE_SECOND',1,true) and not text:find('FEATURE_NESTED',1,true))
     assert(not vim.bo[s.patch].modifiable and s.compare_title=='main ↔ feature')
     assert(AgentUI.render():find('main ↔ feature',1,true), 'comparison context missing')]])
-  toolbar('more'); control('section_general'); choose('Review scope'); choose('Branch · editor')
+  toolbar('more'); control('section_general'); choose('Git scope'); choose('Branch · editor')
   wait('return AgentLayout.popup ~= nil')
   choose('origin/main · remote')
-  wait("return AgentLayout.state().compare_title=='origin/main ↔ feature'")
-  toolbar('more'); control('section_general'); choose('Review scope'); choose('Branch · editor')
+  wait([[local s=AgentLayout.state();return s.compare_title=='origin/main ↔ feature'
+    and s.changes and #s.changes.files==8 and not s.changes.index]])
+  toolbar('more'); control('section_general'); choose('Git scope'); choose('Branch · editor')
   wait('return AgentLayout.popup ~= nil')
   control('dismiss')
   wait('return AgentLayout.popup == nil')
@@ -285,6 +301,36 @@ local ok, err = pcall(function()
   assert(lua("return vim.api.nvim_get_current_line()=='DIRTY_IGNORE'"), 'comparison changed the editor file')
   assert(git('rev-parse', 'HEAD') == head and git('branch', '--show-current') == 'feature', 'comparison switched branch')
   assert(vim.fn.readfile(root .. '/sample.txt')[1] == 'DIRTY_IGNORE', 'comparison changed the working tree')
+  -- A single tracked file with many separated edits, including a pure deletion.
+  local rows = {}
+  for i = 1, 400 do rows[i] = 'Row ' .. i end
+  vim.fn.writefile(rows, root .. '/large.txt')
+  git('add', 'large.txt')
+  for i = 20, 380, 20 do rows[i] = 'Updated ' .. i end
+  rows[400] = nil
+  vim.fn.writefile(rows, root .. '/large.txt')
+  git('add', 'sample.txt')
+  local before = git('diff')
+  rpc('nvim_ui_try_resize',35,19)
+  lua('AgentLayout.git("working")')
+  wait('local s=AgentLayout.state();return s.change_rows and #s.change_rows==20 and s.tabs')
+  click(unpack(lua([[local s=AgentLayout.state()
+    for _,c in ipairs(s.tab_controls) do if c.map_tick then return {s.tabs,2,c.first+1} end end]])))
+  choose('Edits 19–20')
+  wait('return AgentLayout.popup and #AgentLayout.popup.entries==2')
+  control('dismiss')
+  wait([[local p=AgentLayout.popup;return p and #p.entries==7 and p.picker.list.top>1
+    and p.picker.list.cursor>6*p.card_height]])
+  choose('Edits 19–20')
+  wait('return AgentLayout.popup and #AgentLayout.popup.entries==2')
+  choose('20 · Old L400  +0 −1')
+  wait('return vim.api.nvim_get_current_line()=="-Row 400"')
+  lua([[local s=AgentLayout.state()
+    local _,open=require('mobile_changes').map(s)
+    AgentLayout.git('staged')
+    open()
+    assert(not AgentLayout.popup)]])
+  assert(git('diff') == before)
 end)
 if not ok then pcall(function() print(lua("return vim.api.nvim_exec2('messages',{output=true}).output")) end) end
 pcall(rpc, 'nvim_command', 'qa!')
