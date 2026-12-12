@@ -1,0 +1,103 @@
+#!/bin/sh
+# A small manual entry point. Native Plannotator owns the review lifecycle.
+set -eu
+
+help() {
+    cat <<'EOF'
+Usage: pln [COMMAND] [OPTIONS] [DIRECTORY | PR_URL]
+
+Open a native Plannotator review from the current repository or worktree.
+Tessera wrapper protocol: 1
+
+Commands:
+  (none)           Review using native default/saved comparison settings
+  uncommitted      Staged, unstaged and untracked changes
+  staged           Staged changes only
+  unstaged         Unstaged and untracked changes
+  last             Last commit
+  base REF         Task commits and current changes since the base
+  inbox            Open the optional native Inbox
+  agent            Choose a connected feedback recipient for this worktree
+  agent --clear    Remove this worktree's recipient (local inspection)
+  agent --message  Submit one confirmed JSON person message from stdin
+  notes            List unsent editor notes for this worktree
+  note checks      Compare sent comments with saved worktree files
+  note attention   Count drafts and still-open comments by file
+  note preview-open  Preview a follow-up for comments marked still open
+  note resend-open --expect-recipient HOST SESSION
+                   Confirm a fresh preview token from JSON on stdin
+  note decide      Record a local review decision from JSON
+  note code        Read a checked file at the displayed revision
+  note add         Save a note from a JSON request on stdin (never sends)
+  note update      Change a saved note's selection or text from JSON
+  note delete ID   Delete one unsaved note
+  note send        Send selected unsent notes to the assigned agent
+                   Optional: --expect-recipient HOST SESSION
+  note retry       Retry the same batch after an unconfirmed delivery
+  note discard     Restore drafts or abandon a pending follow-up (may duplicate)
+                   Optional: --expect-batch BATCH --expect-receipt RECEIPT
+  turn             Last Turn: current, list, patch, reference
+  turn compare OLD NEW  Compare completed end snapshots by their list tokens
+  send RECEIPT     Retry an unconfirmed receipt with the same native send key
+  review           Pass arguments directly to native review
+
+Options:
+  --capabilities --json    Non-launching runtime capability negotiation
+  -h, --help       Show this help without starting native tools
+  -V, --version    Show the installed Plannotator version
+
+Examples:
+  pln
+  pln uncommitted
+  pln base REF
+  pln staged ../another-worktree
+  pln review --help
+  pln base REF --no-git-remote-check
+
+REF must exist in this repository; no branch name is assumed.
+Bare pln leaves comparison selection to native Plannotator.
+
+Other options pass through to native review. Use "pln review ./staged" for a
+directory named like a short command. TESSERA_PLANNOTATOR overrides the binary.
+Run pln agent once per worktree to assign an exact connected native session.
+Then the ordinary Send Feedback button delivers line, file and global comments.
+Without an assignment, review remains local. Native Inbox owns agent delivery.
+Editor notes stay local until pln note send; sending uses the same assignment.
+EOF
+}
+
+native=${TESSERA_PLANNOTATOR:-plannotator}
+runtime() {
+    command=${TESSERA_REVIEW_RUNTIME:-tessera-review}
+    if ! command -v "$command" >/dev/null 2>&1; then
+        printf '%s\n' 'Tessera Review runtime is missing. Run sh scripts/install.sh from its checkout.' >&2
+        exit 1
+    fi
+    exec "$command" native-feedback "$native" "$@"
+}
+review() { runtime review "$@"; }
+case ${1-} in
+    -h|--help|help) help; exit 0 ;;
+    --capabilities)
+        shift
+        exec "${TESSERA_REVIEW_RUNTIME:-tessera-review}" capabilities "$@" --wrapper-protocol 1 ;;
+    -V|--version) shift; exec "$native" --version "$@" ;;
+    inbox|agent|send) command=$1; shift; runtime "$command" "$@" ;;
+    notes) shift; runtime notes list "$@" ;;
+    note) shift; runtime notes "$@" ;;
+    turn) shift; runtime turn "$@" ;;
+    review) shift; review "$@" ;;
+    uncommitted|staged|unstaged)
+        mode=$1; shift; review --diff-type "$mode" "$@" ;;
+    last) shift; review --diff-type last-commit "$@" ;;
+    base)
+        shift
+        case ${1-} in
+            -h|--help) help; exit 0 ;;
+            ''|-*) printf '%s\n' 'Usage: pln base REF [review options]' >&2; exit 2 ;;
+        esac
+        base=$1; shift
+        review --base "$base" --diff-type since-base "$@"
+        ;;
+    *) review "$@" ;;
+esac

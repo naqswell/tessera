@@ -1,0 +1,21 @@
+# Editor composition and publication review — 2026-12-08
+
+Tessera Neovim is an independent module; it selects none, Difit or Plannotator. Tessera Review provides pln and native installation without becoming an editor dependency for users choosing Difit or none. Repositories use the Tessera prefix and document their own installation/removal, dependencies, contributions, license and evidence limits.
+
+The editor's Plannotator adapter uses supported review --patch-file -, preserving the selected comparison without a branch-name assumption. Standalone feedback returns to the editor. The native Inbox can open an existing agent-published review, but new editor publication to a validated agent remains unfinished.
+
+Inspected upstream v0.29.25 source at c16318b62137991d324a4e0e6f04c71ff068ed25: ordinary thread replies can pass over sessionless script posts, but ReviewPane sends a verdict to the code-review message itself. Therefore a sessionless new review in an existing agent thread is not sufficient evidence of delivery to that thread's agent. Do not impersonate the publisher through --session or infer identity from a worktree. This is source inspection, not a new live agent-delivery test. See the [tagged upstream review component](https://github.com/backnotprop/plannotator/blob/v0.29.25/packages/inbox/components/ReviewPane.tsx).
+
+The public tree contains source, tests and documentation, including explicitly excluded experimental research. Build directories, native history, credentials, generated data and binaries remain ignored. A separate manual publication review checked file inventory, local links, private-path/network/credential patterns and module claims. This is not a comprehensive security audit.
+
+Root Rust formatting, clippy with warnings denied and locked tests passed; four Python Rex installer tests passed. Native editor capture and simulated UI checks are recorded by Tessera Neovim. No new harness restart or mobile-delivery guarantee is claimed by this composition milestone.
+
+## Follow-up: native person-authored local review
+
+The source conclusion above applies to publishing a new agent-authored card. Further inspection found a distinct supported path: LocalReview → Send to an agent → New review with Your review: N comments and an explicit To session. It starts a person-authored request carrying the saved comments, so it does not need a fabricated publisher. The initial fixture under the system temporary directory was refused by native launch before any agent started; fixtures were moved to a separate user-owned evaluation directory. The real Codex native UI test passed line-comment handoff and a same-session file fix with unchanged index/HEAD. The OpenCode native UI test also passed the exact existing-recipient check and same-session file fix, retaining the comment and preserving index/HEAD. Its first attempt used an unavailable assumed model and failed before a successful provider turn; the fixture now waits for the native authenticated model list and selects from it instead of hard-coding a model. No new production delivery adapter was added.
+
+The final manual UI tests used a real headless Chromium document, native line-number clicking, the native comment composer, Send to an agent, the exact recipient pill and Start review. No API injection replaced the comment/send actions. Initial fixture agent launch uses the native first-party route only to establish an isolated existing session. The test does not prove selection among several agents or opening an arbitrary new editor patch with agent delivery. The UI tests are explicitly opt-in and use no test-only dependencies in the production module.
+
+## Final composition after removing Difit
+
+The user subsequently removed Difit rather than retaining an alternative browser backend. Current Tessera Neovim exposes disabled browser review or Plannotator and keeps Diffview for in-editor comparisons. Earlier references above are historical evidence, not current installation choices. The native manual-comment path passed for both Codex and OpenCode in desktop Chromium and a 390 × 844 mobile-emulated profile; mobile Send targets were at least 44 × 44 CSS pixels. The tests still do not establish physical-phone ergonomics or arbitrary editor-range handoff.
