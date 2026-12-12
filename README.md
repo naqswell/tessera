@@ -3,6 +3,12 @@
 A mouse-friendly Neovim setup for macOS with a VS Code / IntelliJ IDEA-inspired layout.
 The same configuration adapts to desktop windows and phone terminals.
 
+**Looking for the modular mobile IDE?** Try the [isolated demo](https://github.com/naqswell/tessera-agent#mobile-demo)
+with [Jira](https://github.com/naqswell/tessera-jira), Agent and the
+[Review plugin](https://github.com/naqswell/tessera-review/tree/mobile-ide/nvim).
+It uses the [mobile-ide development branch](https://github.com/naqswell/tessera-nvim/tree/mobile-ide).
+The installation below follows `main`.
+
 [Install on macOS](#installation) · [Choose optional modules](docs/install-together.md) ·
 [Phone controls](nvim/.config/nvim/README.md#phone-and-small-window-layout) ·
 [Update](#updates-and-versions) · [Restore your configuration](#restore-a-previous-configuration)
