@@ -5,8 +5,8 @@ and resources; consumers own feature logic. No plugin manager or setup
 side effects are required.
 
 ```sh
-git clone https://github.com/naqswell/tessera-ui-core.git
-cd tessera-ui-core
+git clone https://github.com/naqswell/tessera.git
+cd tessera/shared/ui-core
 shasum -a 256 -c SOURCE-MANIFEST.sha256
 nvim --headless -u NONE -i NONE -n -l tests/nvim.lua
 ```
@@ -19,7 +19,7 @@ assert(require('tessera_ui_core').API_VERSION == 1)
 ```
 
 [API](../docs/api.md) · [Counter example](../examples/counter.lua) ·
-[Mobile setup](https://github.com/naqswell/tessera-agent#mobile-demo)
+[Mobile setup](../../../modules/agent/README.md#mobile-demo)
 
 The root README and provenance files describe the original pre-publication
 snapshot. They are preserved byte-for-byte for checksum verification. Pin a

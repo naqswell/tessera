@@ -1,13 +1,13 @@
 local root = assert(vim.env.TESSERA_DEMO_ROOT)
-for _, path in ipairs({ 'tessera-ui-core', 'tessera-nvim-presentation',
-  'tessera-jira/nvim', 'tessera-review/nvim', 'tessera-agent/nvim' }) do
+for _, path in ipairs({ 'shared/ui-core', 'shared/nvim-presentation',
+  'modules/jira/nvim', 'modules/review/nvim', 'modules/agent/nvim' }) do
   vim.opt.runtimepath:prepend(root .. '/' .. path)
 end
 vim.g.tessera_host_options = { presentation = { enabled = true } }
 vim.g.tessera_project_status = true
 vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
-  local jira = root .. '/tessera-jira'
-  local review = root .. '/tessera-review'
+  local jira = root .. '/modules/jira'
+  local review = root .. '/modules/review'
   local wrapper = review .. '/bin/pln'
   local runtime = review .. '/target/debug/tessera-review'
   require('tessera_jira').setup({

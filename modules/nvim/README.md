@@ -1,9 +1,8 @@
 # Tessera Neovim
 
-**Mobile IDE development branch.** [Try the six-module demo](https://github.com/naqswell/tessera-agent#mobile-demo)
-in a temporary project with synthetic Jira data. Use the matching
-[Review branch](https://github.com/naqswell/tessera-review/tree/mobile-ide)
-for editor comments. For the regular installation see [main](https://github.com/naqswell/tessera-nvim/tree/main).
+[Modular installer](../../README.md) · [Mobile demo](../agent/README.md#mobile-demo)
+
+The standalone installation below uses the legacy installer.
 
 A mouse-friendly Neovim setup for macOS with a VS Code / IntelliJ IDEA-inspired layout.
 The same configuration adapts to desktop windows and phone terminals.
@@ -65,8 +64,8 @@ Rex and AI accounts are optional integrations. Nerd Fonts are not required.
 ## Installation
 
 ```sh
-git clone -b mobile-ide https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
-cd "$HOME/tessera-nvim"
+git clone https://github.com/naqswell/tessera.git "$HOME/tessera"
+cd "$HOME/tessera/modules/nvim"
 sh scripts/install.sh
 ```
 
@@ -110,7 +109,7 @@ A feature-specific dependency is not a requirement of Neovim itself. The install
 
 Give your agent this instruction:
 
-> Install https://github.com/naqswell/tessera-nvim on this Mac. Read the repository's AGENTS.md, preserve my existing configuration, run the installer, and verify that the first-startup check passes.
+> Install https://github.com/naqswell/tessera/tree/main/modules/nvim on this Mac. Read the repository's AGENTS.md, preserve my existing configuration, run the installer, and verify that the first-startup check passes.
 
 For Rex shortcuts, add: "Include Rex integration." For browser review, select Plannotator; otherwise no provider is installed on a fresh setup.
 
@@ -122,12 +121,12 @@ For Rex shortcuts, add: "Include Rex integration." For browser review, select Pl
 
 Recommended composition: Changes / Diffview inside Neovim, Plannotator in the browser for annotations and native agent feedback.
 
-The editor works on its own. For a combined installation, clone both modules and call the editor's installer with the selected local Review checkout:
+The editor works on its own. For a combined installation, use one checkout and call the editor's installer with the selected local Review checkout:
 
 ```sh
-git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
+# Use the same checkout.
 # Reuse the tessera-nvim checkout installed above:
-sh "$HOME/tessera-nvim/scripts/install.sh" --with-review "$HOME/tessera-review"
+sh "$HOME/tessera/modules/nvim/scripts/install.sh" --with-review "$HOME/tessera/modules/review"
 ```
 
 Add --with-rex to this same command to configure both the review browser handler and editor shortcuts. A parent-shell PATH reload is not needed for setup itself. Open a new zsh afterward before using the installed commands. See [installing together or separately](docs/install-together.md) for the full recipes and ownership boundaries. If Review is already installed on PATH, --browser-review plannotator enables it without rerunning its installer.
@@ -138,7 +137,7 @@ To disable browser review while retaining the editor:
 sh scripts/install.sh --browser-review none
 ```
 
-Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera-review) command; the editor installer only runs that module installer when --with-review PATH is explicitly selected; it never clones a repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
+Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera/tree/main/modules/review) command; the editor installer only runs that module installer when --with-review PATH is explicitly selected; it never clones a repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
 
 Use **Changes → Compare** or **More → Compare changes** to switch scope. Select a commit to inspect its files and diff. Merge commits compare against their first parent; selection does not check out or edit the worktree.
 
@@ -150,9 +149,9 @@ On first **Review**, choose an explicitly connected agent for this worktree, or 
 
 Use the ordinary Plannotator diff and **Send Feedback**. Global, file and line comments reach the assigned session through Tessera Review's foreground adapter and native Inbox. No Threads navigation, copied prompts or browser UI changes are required. The browser title includes the recipient prefix. Native Approve notifies that recipient; Dismiss and empty feedback send nothing. Native Inbox acceptance and successful agent processing are separate states; `:BrowserReviewResult` retains output/receipt details.
 
-With editor notes enabled, tap a saved line, **[+] → Save draft**, then open **Drafts**. Check the original excerpt and recipient before explicitly sending selected comments. A changed excerpt is marked **Code changed**. Retrying an unconfirmed delivery reuses the original receipt. See [editor notes](https://github.com/naqswell/tessera-review/blob/main/docs/editor-notes.md).
+With editor notes enabled, tap a saved line, **[+] → Save draft**, then open **Drafts**. Check the original excerpt and recipient before explicitly sending selected comments. A changed excerpt is marked **Code changed**. Retrying an unconfirmed delivery reuses the original receipt. See [editor notes](https://github.com/naqswell/tessera/blob/main/modules/review/docs/editor-notes.md).
 
-Arbitrary historical ranges remain exact static snapshots and use the same final-feedback adapter; no different range is substituted. Without an assignment review is local. A disconnected assigned recipient is an explicit failure, with no fallback to another session. See [manual feedback](https://github.com/naqswell/tessera-review/blob/main/docs/manual-feedback.md) for setup, statuses and same-key retry.
+Arbitrary historical ranges remain exact static snapshots and use the same final-feedback adapter; no different range is substituted. Without an assignment review is local. A disconnected assigned recipient is an explicit failure, with no fallback to another session. See [manual feedback](https://github.com/naqswell/tessera/blob/main/modules/review/docs/manual-feedback.md) for setup, statuses and same-key retry.
 
 Provider selection is stored outside the checkout in `$XDG_CONFIG_HOME/tessera/nvim-review` (default `~/.config/tessera/nvim-review`). Its content is none or plannotator. `TESSERA_NVIM_REVIEW` overrides it. A missing or invalid setting disables browser review. An older difit setting requires an explicit replacement; setup backs up the setting and preserves it on failed startup checks.
 
@@ -185,7 +184,7 @@ Reports require your own Codex or Claude data. Installing this configuration doe
 ## Updates and versions
 
 ```sh
-cd "$HOME/tessera-nvim"
+cd "$HOME/tessera/modules/nvim"
 git pull --ff-only
 sh scripts/install.sh
 ```
@@ -237,7 +236,7 @@ The archive contains the shared installation guide, configuration, dependency ma
 | A desktop window opens in Mobile layout | Auto also reacts to short windows; select Layout → Desktop |
 | An edit is missing from a Git diff | Save the file first; Git reads the files on disk |
 
-For help, [open an issue](https://github.com/naqswell/tessera-nvim/issues). Include macOS and Neovim versions, the terminal/client, terminal dimensions, reproduction steps, and relevant error output. Remove account data and credentials from reports.
+For help, [open an issue](https://github.com/naqswell/tessera/issues). Include macOS and Neovim versions, the terminal/client, terminal dimensions, reproduction steps, and relevant error output. Remove account data and credentials from reports.
 
 Maintained by [@naqswell](https://github.com/naqswell).
 

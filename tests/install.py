@@ -1,0 +1,51 @@
+"""Exercise actual installs, including a failed replacement and a clean editor."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix="Tessera test ") as directory:
+    prefix = Path(directory).resolve() / "test installation"
+    current = prefix / "current"
+
+    def install(*args, **kwargs):
+        return subprocess.run([root / "install.sh", "--prefix", prefix, *args],
+                              text=True, **kwargs)
+
+    install("--dry-run", input="4\n\n", check=True)
+    assert not prefix.exists()
+    install("--profile", "minimal", check=True)
+    first = current.resolve()
+    assert sorted(p.name for p in (current / "bin").iterdir()) == ["tessera"]
+    assert install("--modules", "unknown").returncode != 0
+    assert current.resolve() == first
+    install("--update", check=True)
+    assert current.resolve() != first and (first / "bin/tessera").is_file()
+    install("--modules", "jira", check=True)
+    assert not (current / "bin/tessera").exists()
+    assert not (current / "review").exists()
+    env = dict(os.environ, TESSERA_JIRA_SOURCE_ID="demo",
+               TESSERA_JIRA_FIXTURE_DIR=str(root / "modules/jira/fixtures/demo"))
+    result = subprocess.check_output([current / "bin/tessera-jira-access", "request"],
+        input='{"schema_version":1,"operation":"context","key":"DEMO-1"}',
+        text=True, env=env)
+    assert "DEMO-1" in result
+    install("--modules", "agent", check=True)
+    assert (current / "bin/tessera-review").exists() and not (current / "review").exists()
+    install("--profile", "full", check=True)
+    home = prefix / "home"
+    home.mkdir()
+    env = dict(os.environ, HOME=str(home), NVIM_UI="mobile", XDG_CONFIG_HOME=str(home / "config"),
+               XDG_DATA_HOME=str(home / "data"), XDG_STATE_HOME=str(home / "state"),
+               XDG_CACHE_HOME=str(home / "cache"))
+    subprocess.run([current / "bin/tessera", "--headless", "-i", "NONE", "-c",
+        """lua vim.defer_fn(function()
+          if vim.v.errmsg ~= '' or vim.fn.exists(':Jira') ~= 2 or
+            vim.fn.exists(':ReviewHub') ~= 2 or not package.loaded.tessera_agent then
+            vim.cmd('cquit 1')
+          end
+          vim.cmd('qa!')
+        end, 800)"""], cwd=home, env=env, timeout=180, check=True)
+    assert not (home / "config/nvim").exists()
+    print("PASS: minimal, update, Jira CLI, Agent without Review UI, full startup")

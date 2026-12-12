@@ -1,8 +1,8 @@
 # Tessera Review
 
-**Mobile IDE development branch.** [Try the integrated demo](https://github.com/naqswell/tessera-agent#mobile-demo)
-with the [matching editor](https://github.com/naqswell/tessera-nvim/tree/mobile-ide).
-For the regular CLI installation see [main](https://github.com/naqswell/tessera-review/tree/main).
+[Modular installer](../../README.md) · [Mobile demo](../agent/README.md#mobile-demo)
+
+The standalone installation below uses the legacy installer.
 
 A small integration module for a native [Plannotator](https://github.com/backnotprop/plannotator) setup with Codex or OpenCode.
 
@@ -27,8 +27,8 @@ only the CLI and use the editor's bundled integration.
 Clone this independent module into a persistent directory, then install the optional manual command:
 
 ```sh
-git clone -b mobile-ide https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
-cd "$HOME/tessera-review"
+git clone https://github.com/naqswell/tessera.git "$HOME/tessera"
+cd "$HOME/tessera/modules/review"
 ```
 
 For manual review, install the short entry point and run it from the desired worktree:
@@ -175,7 +175,7 @@ sh scripts/install.sh --with-review /path/to/tessera-review
 
 [The shared installation guide](docs/install-together.md) covers prerequisites, standalone commands, combined setup, repeat runs and removal. Review's own installer has no Neovim dependency and does not change editor configuration.
 
-[Tessera Neovim](https://github.com/naqswell/tessera-nvim) is an independent editor setup. Select --browser-review plannotator there after installing this module, or keep browser review disabled. The editor preserves its selected Git comparison or exact static history patch. Its first Review offers an explicit connected-agent choice; :ReviewAgent changes or clears it. Final Send Feedback reaches that worktree recipient through native Inbox, including global comments. Connect a native agent separately; sharing a worktree does not assign one.
+[Tessera Neovim](https://github.com/naqswell/tessera/tree/main/modules/nvim) is an independent editor setup. Select --browser-review plannotator there after installing this module, or keep browser review disabled. The editor preserves its selected Git comparison or exact static history patch. Its first Review offers an explicit connected-agent choice; :ReviewAgent changes or clears it. Final Send Feedback reaches that worktree recipient through native Inbox, including global comments. Connect a native agent separately; sharing a worktree does not assign one.
 
 ## License and contributions
 

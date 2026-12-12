@@ -379,7 +379,7 @@ outside the repository. The real index, HEAD, branch, refs and worktree files
 are not changed, and no commit is created. States are Running, Completed,
 Stopping, Interrupted, Failed and Incomplete. `boundary: unverified` means the
 selected harness sequence has not been certified for every path; it does not
-imply exactly-once processing or immutable Git protection. See [Last Turn](https://github.com/naqswell/tessera-review/blob/main/docs/last-turn.md).
+imply exactly-once processing or immutable Git protection. See [Last Turn](https://github.com/naqswell/tessera/blob/main/modules/review/docs/last-turn.md).
 
 ## Images, PDF, and Markdown
 

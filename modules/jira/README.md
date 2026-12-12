@@ -6,17 +6,16 @@ The Rust access command also works without Neovim. Jira stays off for
 unconfigured projects.
 
 [Installation and removal](docs/installation.md) · [Neovim profiles](nvim/README.md) ·
-[Tests](docs/testing.md) · [Full mobile demo](https://github.com/naqswell/tessera-agent#mobile-demo)
+[Tests](docs/testing.md) · [Full mobile demo](../agent/README.md#mobile-demo)
 
 ## Build and offline demo
 
 Use Rust with Cargo, Git and Neovim 0.11+ on macOS. From an empty directory:
 
 ```sh
-git clone https://github.com/naqswell/tessera-ui-core.git
-git clone https://github.com/naqswell/tessera-jira.git
-export TESSERA_UI_CORE="$PWD/tessera-ui-core"
-cd tessera-jira
+git clone https://github.com/naqswell/tessera.git "$HOME/tessera"
+cd "$HOME/tessera/modules/jira"
+export TESSERA_UI_CORE="$HOME/tessera/shared/ui-core"
 cargo build --locked --manifest-path access/Cargo.toml
 sh scripts/demo.sh
 ```

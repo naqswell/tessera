@@ -72,7 +72,7 @@ if [ -n "$review_checkout" ]; then
 fi
 if [ "$browser_review" = plannotator ]; then
   command -v pln >/dev/null 2>&1 || {
-    echo 'Install Tessera Review first, or use --with-review PATH: https://github.com/naqswell/tessera-review#installation' >&2; exit 1;
+    echo 'Install Tessera Review first, or use --with-review PATH: https://github.com/naqswell/tessera#installation' >&2; exit 1;
   }
 fi
 

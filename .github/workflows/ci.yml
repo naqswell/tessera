@@ -1,0 +1,37 @@
+name: Tessera
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [review, jira/core, jira/access, jira/handoff, jira/mskmac, jira/opencode]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: cargo test --locked
+      - if: matrix.module == 'review'
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --locked
+          python3 -m unittest discover -s tests -p 'test_*.py'
+  integration:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: brew install neovim ripgrep tree-sitter-cli
+      - run: |
+          (cd shared/ui-core && nvim --headless -u NONE -i NONE -n -l tests/nvim.lua)
+          (cd shared/nvim-presentation && nvim --headless -u NONE -i NONE -n -l tests/check.lua)
+          TESSERA_UI_CORE="$PWD/shared/ui-core" TESSERA_PRESENTATION="$PWD/shared/nvim-presentation" sh modules/jira/nvim/tests/run.sh
+      - run: |
+          (cd modules/review && cargo build --locked)
+          TESSERA_REVIEW_CHECKOUT="$PWD/modules/review" python3 modules/nvim/nvim/.config/nvim/tests/check_portable.py
+      - run: python3 tests/install.py
