@@ -171,21 +171,22 @@ eq(calls[#calls].request.jql, "project = DEMO ORDER BY key ASC")
 local last_page = { issues = { issue_value("DEMO-3", "Third issue") }, start_at = 2, next_start_at = vim.NIL }
 answer(calls[#calls], last_page)
 contains("Third issue")
-local function navigation_slot()
+local function navigation_slot(index)
   local chrome = vim.b.tessera_jira_chrome
-  return vim.b[chrome.buf].tessera_jira_controls[2]
+  return vim.b[chrome.buf].tessera_jira_controls[index]
 end
-eq(navigation_slot().id, "back")
-eq(navigation_slot().label, "←")
+eq(navigation_slot(1).id, "back")
+eq(navigation_slot(1).label, "←")
+eq(navigation_slot(2).id, "more")
 failed_search()
-eq(navigation_slot().id, "back")
+eq(navigation_slot(1).id, "back")
 control("Refresh")
 eq(calls[#calls].request.start_at, 2)
 eq(calls[#calls].request.jql, "project = DEMO ORDER BY key ASC")
 answer(calls[#calls], last_page)
 control("Back")
 contains("First issue")
-eq(navigation_slot().id, "workspace")
+eq(navigation_slot(2).id, "workspace")
 local list_row = row("DEMO-2")
 key("<CR>")
 eq(calls[#calls].request.key, "DEMO-2")

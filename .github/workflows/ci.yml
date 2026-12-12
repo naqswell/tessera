@@ -14,10 +14,12 @@ jobs:
         working-directory: modules/${{ matrix.module }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      # Executable shell fixtures must be closed before another test forks.
+      # Parallel forks can inherit fixture writers or hold another case's
+      # flock until exec. Keep process fixtures isolated; concurrency cases
+      # still run their own simultaneous requests.
       - run: cargo test --locked
         env:
-          RUST_TEST_THREADS: ${{ matrix.module == 'jira/mskmac' && '1' || '4' }}
+          RUST_TEST_THREADS: ${{ (matrix.module == 'jira/mskmac' || matrix.module == 'jira/opencode') && '1' || '4' }}
       - if: matrix.module == 'review'
         run: |
           cargo fmt --check

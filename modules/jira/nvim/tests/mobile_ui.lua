@@ -286,8 +286,9 @@ local ok, err = pcall(function()
   eq(lua("return calls[#calls].request.key"), "DEMO-1")
   answer({ issue = issue })
   local nested = controls()
-  eq(nested[2].id, "back")
-  eq(nested[2].label, "←")
+  eq(nested[1].id, "back")
+  eq(nested[1].label, "←")
+  eq(nested[2].id, "more")
   eq(nested[4].id, "close")
   for i = 5, #nested do assert(nested[i].id ~= "back" and nested[i].id ~= "close") end
   stage = "context and draft"
