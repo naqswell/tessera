@@ -48,4 +48,11 @@ with tempfile.TemporaryDirectory(prefix="Tessera test ") as directory:
           vim.cmd('qa!')
         end, 800)"""], cwd=home, env=env, timeout=180, check=True)
     assert not (home / "config/nvim").exists()
+    env.update(TESSERA_TEST_UI_CORE=str(root / "shared/ui-core"),
+               TESSERA_TEST_PRESENTATION=str(root / "shared/nvim-presentation"),
+               TESSERA_TEST_HOST_NVIM=str(root / "modules/nvim/nvim/.config/nvim"),
+               TESSERA_TEST_NATIVE_PACK=str(home / "data/tessera/site/pack/core/opt"),
+               TESSERA_NVIM_REVIEW="none")
+    subprocess.run(["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l",
+                    "nvim/tests/check_agent.lua"], cwd=root / "modules/agent", env=env, check=True)
     print("PASS: minimal, update, Jira CLI, Agent without Review UI, full startup")

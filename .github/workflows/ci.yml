@@ -14,7 +14,10 @@ jobs:
         working-directory: modules/${{ matrix.module }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      # Executable shell fixtures must be closed before another test forks.
       - run: cargo test --locked
+        env:
+          RUST_TEST_THREADS: ${{ matrix.module == 'jira/mskmac' && '1' || '4' }}
       - if: matrix.module == 'review'
         run: |
           cargo fmt --check
@@ -26,7 +29,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - run: brew install neovim ripgrep tree-sitter-cli
+      - run: |
+          brew bundle install --file=modules/nvim/Brewfile.nvim
+          npm install --prefix "$RUNNER_TEMP/tools" ccusage
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - run: |
           (cd shared/ui-core && nvim --headless -u NONE -i NONE -n -l tests/nvim.lua)
           (cd shared/nvim-presentation && nvim --headless -u NONE -i NONE -n -l tests/check.lua)
