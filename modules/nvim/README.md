@@ -42,6 +42,8 @@ Use **More** for actions that do not fit the current width.
 On full-height mobile panels from 43 columns, the modular layout widens
 the corner controls. In Review, tap **Code** to inspect a note's original
 excerpt and **← Back** to resume writing.
+Choose **Later** to return to the source without saving. Task can suggest
+**Resume note** for this worktree, even after switching to another task.
 In ordinary files this layout folds the action toolbar into the file header,
 freeing three rows. **More → General → Show toolbar** restores it. Drag over
 text to reveal **Copy**, **Add note** (when available on a saved
@@ -72,6 +74,7 @@ counts unread events in the current worktree. Tap the count to open
 Notifications. With no unread events, tap the agent state to open Task.
 On narrow screens **Busy**, **Ask** and **Err** indicate work in progress,
 a reply request and an error respectively.
+When space is tight **●** replaces **● Unsaved** beside the status controls.
 
 ## Rex task tabs
 
@@ -325,7 +328,7 @@ Plannotator respects its native browser settings. In a plain SSH session, use it
 
 ### Images and PDF
 
-Use a terminal supporting Kitty Graphics Protocol. PDF pages are rendered as images, so text selection and document search are unavailable. Markdown rendering also works without image support.
+Use a terminal supporting Kitty Graphics Protocol. PDF pages are rendered as images, so text selection and document search are unavailable. Markdown rendering also works without image support. Interactive startup reuses available Neovim Markdown parsers and only requests missing ones.
 
 ### AI usage reports
 

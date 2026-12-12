@@ -158,7 +158,8 @@ In Mobile, one main panel takes the full width:
   for the visible worktree. See [Rex status and setup](../../../README.md#notifications-and-rex).
 - On the full mobile task layout, **Switch** opens the task picker from
   the bottom bar or status line. Tap an unread count to open Notifications.
-  An agent state without a count opens Task.
+  An agent state without a count opens Task. **●** means unsaved edits
+  when the full label does not fit.
 - In a modular Rex installation, **Task → Prepare tabs** keeps the editor
   active and creates missing Agent and Logs tabs. Tap **Agent terminal**
   or **Logs** to switch. Use the Rex tab picker to return while a command
@@ -310,6 +311,8 @@ choices and code comments. Tap a saved line, then `[+]` or **Comment** to write.
 In the modular Review composer, **Code** opens the captured excerpt and
 **Back** returns to the note. Tap a draft heading in **Review → Drafts**
 for edit, inclusion and removal controls.
+**Later** keeps the text in the open Review tab. Switch tasks freely and
+use **Review → Resume note** within the original worktree to continue.
 Git versions are read-only; editing the working file is a separate action.
 
 ### Prepare a local commit
@@ -467,7 +470,9 @@ Without compatible graphics support, Markdown text still works and image viewing
 
 PDF viewing renders pages as images, without text selection or document search.
 Check image dependencies and `:checkhealth snacks` if rendering fails.
-The installer builds `markdown` and `markdown_inline` parsers. After plugin changes, run `:TSUpdate markdown markdown_inline`.
+The standalone installer builds `markdown` and `markdown_inline` parsers.
+Normal startup reuses working parsers, including Neovim's bundled copies.
+After plugin changes, run `:TSUpdate markdown markdown_inline`.
 
 ## Terminal
 

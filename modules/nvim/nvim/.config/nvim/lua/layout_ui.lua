@@ -1959,25 +1959,31 @@ function M.tab_click(column, double)
 end
 function M.task_strip(state, text, targets)
   local room = vim.o.columns - (M.mode == 'desktop' and 12 or 11)
+  local modified = vim.bo[state.buf].modified
+  local marker = modified and '●' or ''
+  local marker_width = vim.fn.strdisplaywidth(marker)
   local strip = ''
-  local function button(key, label)
+  local function button(key, label, tight)
     local first = vim.fn.strdisplaywidth(strip) + 1
-    strip = strip .. '[ ' .. label .. ' ] '
+    strip = strip .. (tight and '[' .. label .. '] ' or '[ ' .. label .. ' ] ')
     if targets then
       targets[#targets+1] = { key = key, first = first, last = vim.fn.strdisplaywidth(strip) - 1 }
     end
   end
-  if not state.nav_switch then button('switch', 'Switch') end
+  if not state.nav_switch then
+    local needed = state.task_short and vim.fn.strdisplaywidth(state.task_short) + 5 or 0
+    button('switch', 'Switch', 11 + needed + marker_width > room)
+  end
   if state.task_status then
-    local long = vim.fn.strdisplaywidth(strip .. state.task_status) + 5 <= room
+    local long = vim.fn.strdisplaywidth(strip .. state.task_status) + 5 + marker_width <= room
     button(state.task_unread > 0 and 'notifications' or 'task', long and state.task_status or state.task_short)
   end
   local space = room - vim.fn.strdisplaywidth(strip)
   local position = not state.start and (' Ln %d '):format(api.nvim_win_get_cursor(state.win)[1]) or ''
-  if vim.o.columns < 60 or vim.fn.strdisplaywidth(position) > space then position = '' end
+  if vim.o.columns < 60 or vim.fn.strdisplaywidth(position) + marker_width > space then position = '' end
   space = space - vim.fn.strdisplaywidth(position)
   if vim.fn.strdisplaywidth(text) > space then
-    if vim.bo[state.buf].modified then text = space >= 9 and '● Unsaved' or ''
+    if modified then text = space >= vim.fn.strdisplaywidth('● Unsaved') and '● Unsaved' or marker
     elseif space >= 5 and vim.bo[state.buf].modifiable and api.nvim_buf_get_name(state.buf) ~= '' then text = 'Saved'
     else text = '' end
   end

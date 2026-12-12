@@ -217,8 +217,8 @@ function M.open(origin)
     end
     if notes then
       local editor = require('tessera_review.review_notes')
-      local form = editor.form
-      if form and form:valid() and form.origin_snapshot and form.origin_snapshot.root == root then
+      local form = editor.open_form(root)
+      if form then
         row('resume-note', 'Resume note', vim.fn.strtrans(vim.fs.basename(form.context.path))
           .. ' · L' .. form.context.line_start, 26, function() editor.resume(form, root) end)
       end

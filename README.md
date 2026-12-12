@@ -12,7 +12,8 @@ On macOS, use Python 3.9+, Git and Neovim 0.12+. Install Rust via rustup
 for Review, Jira or Agent. Check `cargo --version` and put `~/.cargo/bin`
 on PATH. For search and previews install `ripgrep` and `tree-sitter-cli`;
 see the [editor dependencies](modules/nvim/Brewfile.nvim) for media tools.
-The first launch downloads the editor plugins.
+The first launch downloads the editor plugins. Bundled Markdown parsers
+are reused when available.
 
 ```sh
 git clone https://github.com/naqswell/tessera.git
@@ -80,6 +81,8 @@ remembers the last folder, selection and scroll position per worktree
 within each editor tab.
 With the mobile task bar visible, tap **Switch** to change tasks or the
 unread count in the status line to open the current worktree's notifications.
+In Review, **Later** leaves a note open in memory while you switch tasks.
+Return with **Review → Resume note**. Use **Save draft** before quitting.
 
 In the mobile file editor, **← Back** appears at the far left when available.
 **Save** and **More** share the file-tab row, with **×** at the far right to close the active file.

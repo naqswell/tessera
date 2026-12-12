@@ -63,6 +63,8 @@ Neovim can also draft [editor notes](docs/editor-notes.md) on ordinary files
 and either side of a diff, including deleted lines and selected commits. Saving
 is local. **Code** shows the original excerpt; **Back** returns to the note.
 Tap a draft heading in **Drafts** to edit it or change its inclusion.
+**Later** leaves a note open in memory for its worktree. Return with
+**Review → Resume note** or save a draft before quitting Neovim.
 Confirm the selected batch and the
 assigned recipient to send through native Inbox. **Code changed** keeps an
 old anchor visible instead of moving or discarding it. Plannotator remains

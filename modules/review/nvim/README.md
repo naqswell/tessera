@@ -55,8 +55,12 @@ can resolve the worktree and negotiate notes support. For host-rendered diffs,
 pass the host's comparison adapter as `source` in the composition setup.
 With unsaved edits, **Back**, **×** and normal-mode `q` offer **Keep writing**,
 **Save draft** or **Discard edits**. Discarding edits leaves a previously
-saved draft intact. **Review → Resume note** returns to an open composer
-in this worktree. Finish the open note before starting one in another task.
+saved draft intact. **Later** (under **Actions** on narrow screens) returns
+to the source without saving. Use **Review → Resume note** or the **Resume
+note** suggestion in Task to return to the open composer. Each worktree
+can keep one unfinished note and its own Drafts view. A draft with unsaved
+edits in this editor cannot be removed or sent from the list until you
+save or discard those edits.
 Unsaved text lives only in the open editor; save before quitting or reloading.
 If you type during a save, save again to update the same draft.
 

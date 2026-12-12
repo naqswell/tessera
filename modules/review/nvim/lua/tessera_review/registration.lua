@@ -85,7 +85,7 @@ function M.refresh(context)
       end
     end
     if id == 'last-turn' and index and index.selected and #index.files > 1 then shortcut = nil end
-    local touch = (shortcut or id == 'hub') and host and host.inline_actions == 1
+    local touch = (shortcut or id == 'hub' or id == 'resume-note') and host and host.inline_actions == 1
     local cold_file = touch and missing == 'cold_file' and (context.name ~= '' or id == 'hub')
     local probe = touch and not runtime.probed and runtime.wrapper and runtime.runtime
     local core = require('tessera_review.ui_core')
@@ -151,6 +151,20 @@ function M.refresh(context)
       surfaces, snapshot and snapshot.browser_error)
   end
   if M.notes then
+    if host and host.task_actions == 1 then
+      local editor = require('tessera_review.review_notes')
+      local form = snapshot and editor.open_form(snapshot.root)
+      if form or missing == 'cold_file' then
+        add('resume-note', 'Resume note', 'notes', function(frozen)
+          local current = editor.open_form(frozen.root)
+          if not current or (form and form ~= current) then
+            vim.notify('Open note changed · reopen Review')
+            return
+          end
+          editor.resume(current, frozen.root)
+        end, form and { 'general', 'task' } or { 'task' }, nil, 'review-note')
+      end
+    end
     if caps.note_checks then
       add('checks', 'Check fixes', 'note_checks', function(frozen)
         return_or_open('review-checks', frozen, function(saved)
@@ -242,6 +256,12 @@ function M.register()
     handle:file_badges(load_badges)
     if handle.project_status then
       handle:project_status('hub', function(root, read, publish, surface)
+        local form = require('tessera_review.review_notes').open_form(root)
+        if form and surface == 'task' then
+          publish('Open note · ' .. vim.fn.strtrans(vim.fs.basename(form.context.path))
+            .. ' · L' .. form.context.line_start, 'Note', nil, 'Resume note', 'resume-note')
+          return
+        end
         if not read then
           local count = require('tessera_review.note_marks').count(root)
           if count > 0 then publish('◆' .. count) end

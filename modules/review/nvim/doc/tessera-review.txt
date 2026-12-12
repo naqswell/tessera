@@ -48,8 +48,9 @@ content. q closes the reader. Text keeps native selection and scrolling.
 No host navigation or global key bindings are installed.
 
 Code shows the original excerpt. Back returns to the note. Back, Close
-and q ask before dropping unsaved edits. Resume note reopens the active
-composer for this worktree. Tap a draft heading for actions.
+and q ask before dropping unsaved edits. Later returns to the source
+without saving. Resume note reopens the active composer for this worktree.
+Tap a draft heading for actions.
 Notes use Rust's note add/update/list/send and exact saved receipt retry.
 Save never sends. Editing text never rewrites revision, side, range or excerpt.
 Pending delivery is not successful processing. Runtime diagnostics and native

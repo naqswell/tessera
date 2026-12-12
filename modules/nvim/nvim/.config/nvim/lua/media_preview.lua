@@ -141,7 +141,14 @@ function M.setup()
       terminal.request({ a = 'p', i = self.img.id, p = self.id, C = 1, c = state.loc.width, r = state.loc.height })
     end
   end
-  require('nvim-treesitter').install({ 'markdown', 'markdown_inline' })
+  -- Neovim 0.12 normally ships both parsers. Installing them again emits
+  -- progress messages that can block a narrow terminal on a hit-enter prompt.
+  local missing = {}
+  for _, lang in ipairs({ 'markdown', 'markdown_inline' }) do
+    local ok, loaded = pcall(vim.treesitter.language.add, lang)
+    if not ok or not loaded then missing[#missing + 1] = lang end
+  end
+  if #missing > 0 then require('nvim-treesitter').install(missing) end
   require('render-markdown').setup({
     render_modes = true,
     heading = { icons = { '# ', '## ', '### ', '#### ', '##### ', '###### ' }, sign = false,

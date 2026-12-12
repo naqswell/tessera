@@ -21,6 +21,13 @@ feedback, but they are drafted locally first. Saving a note never sends it.
 comment. Existing drafts are never added silently. `Save draft` only stores a
 draft locally; it never sends and never changes the assignment.
 
+For an interruption, choose **Later**, switch worktrees, then return to
+the first task and choose **Review → Resume note**. The original side,
+range and excerpt belong to that composer. Each worktree can retain its
+own unfinished text until the editor or plugin closes. Save for durable
+storage. Refreshing Drafts keeps the current note in view by draft ID
+when it still exists.
+
 Both sides of a diff are commentable. The old side includes deleted lines and
 the old path of a rename; the new side includes added and context lines. In a
 Last Turn patch, select changed/context lines and press **Note**; the draft keeps
