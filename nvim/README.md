@@ -1,0 +1,56 @@
+# Tessera Agent
+
+Optional Tessera Neovim module. Add this `nvim` folder to the runtime path
+and explicitly select a wrapper and native Tessera Review executable.
+The host supplies its module registry, UI Core panel, presentation styles,
+pointer handling and touch dialogs. The Jira and Review editor plugins are
+optional. The module can be configured before or after the host becomes ready.
+
+```lua
+require('tessera_agent').setup({
+  pln = vim.fn.exepath('pln'),
+  runtime = vim.fn.exepath('tessera-review'),
+  messages = false, -- explicitly enable to allow confirmed Inbox messages
+  -- Optional adapters when the corresponding modules have been configured:
+  -- issue = require('tessera_jira').current_issue,
+  -- choose_agent = require('tessera_review').choose_agent,
+  -- changes = AgentUI.diff,
+})
+```
+
+Open **Agent** from the project or a file. Tap the status or **Refresh**
+to read local assignment and turn metadata. The last observed turn is
+not a heartbeat. An optional `activity(root, to)` adapter may supply a
+cached `{worktree, host, session, status = 'waiting', message}`. Only
+matching identities are displayed. The optional Jira row represents the
+open issue in this project, not evidence that the agent is working on it.
+Use Rex directly for shell work. Hosts that need an embedded shell can opt
+in with `terminal = AgentUI.terminal`; opening it does not select a recipient.
+
+Tap **Last reply** to read the complete captured text. **Earlier reply**
+identifies a message from before the latest matching turn. Back restores
+the dashboard position. The message action becomes **Reply** only for a
+matching waiting session. **Changes** summarizes the current unstaged Git
+diff; **Review** shows the assigned agent's recorded turn statistics and
+opens the independent worktree Review hub. These counts may differ.
+
+**Message → Preview → Send** submits a single line to the explicit
+assignment. Back from preview retains the draft in memory per worktree,
+host and session until teardown. A message never implicitly includes the
+Jira snapshot. An unconfirmed request can be retried with its original
+key. Inbox acceptance is not confirmation of reading or execution.
+When preview exceeds the panel height, Send opens the host confirmation
+reader. Page through the recipient, worktree and body before confirming.
+Cancel leaves the draft intact. A resize resets paged confirmation.
+`require('tessera_agent').teardown()` removes this module's UI.
+
+For opt-in capture and receipt semantics see the Review runtime protocol.
+No hooks or services are installed by this module.
+
+## Offline verification
+
+Set `TESSERA_TEST_HOST_NVIM` to the host configuration directory,
+`TESSERA_TEST_NATIVE_PACK` to the existing `pack/core/opt` directory and
+`TESSERA_TEST_UI_CORE` and `TESSERA_TEST_PRESENTATION` to the selected
+dependency roots. Run `nvim --headless -u NONE -i NONE -l tests/check_agent.lua`.
+The test creates a temporary worktree and stubs runtime responses.
