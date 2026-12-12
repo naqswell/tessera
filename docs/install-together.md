@@ -11,7 +11,9 @@ Command Line Tools. For search and previews see `modules/nvim/Brewfile.nvim`.
 ## Build management
 
 With the modular editor, `tessera doctor` checks executable and file
-availability without contacting a provider. `tessera modules` lists builds
+availability, including both shared UI packages, without contacting a provider.
+`tessera editor` returns from a linked Rex shell or reports a missing link.
+Use `tessera -- editor` for a file with that name. `tessera modules` lists builds
 and their explicit selections (`*` is active). Use `./install.sh --modules nvim,agent,review,browser`
 to replace the selection, `./install.sh --update` to rebuild it, or
 `tessera rollback build-XXXXXXXX` with a listed name.

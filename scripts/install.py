@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -35,7 +36,9 @@ def doctor(dest):
     print("Modules:", ", ".join(sorted(selected)))
     required = ["git"]
     if selected & {"nvim", "agent", "rex"}:
-        required += ["nvim", "bin/tessera", "config/tessera/init.lua", "config/tessera/host.lua"]
+        required += ["nvim", "bin/tessera", "manage.py", "config/tessera/init.lua", "config/tessera/host.lua",
+                     "ui-core/lua/tessera_ui_core/init.lua",
+                     "nvim-presentation/lua/tessera_nvim_presentation/init.lua"]
         for module in ("agent", "review", "jira"):
             if module in selected or (module == "review" and "browser" in selected):
                 required.append(f"{module}/lua/tessera_{module}/init.lua")
@@ -47,10 +50,12 @@ def doctor(dest):
         required.append("plannotator")
     if "rex" in selected:
         required += ["rex", "rex.lua"]
+        if "browser" in selected:
+            required.append("./pln-native")
     missing = []
     for name in required:
         path = dest / name
-        if name.endswith(".lua"):
+        if name.endswith((".lua", ".py")):
             ok = path.is_file() and os.access(path, os.R_OK)
         elif "/" in name:
             ok = path.is_file() and os.access(path, os.X_OK)
@@ -62,6 +67,19 @@ def doctor(dest):
     print("GitHub CLI (optional):", shutil.which("gh") or "missing")
     print("Rex terminal:", "yes" if os.getenv("REX_BLOCK") else "no")
     raise SystemExit(int(bool(missing)))
+
+
+def return_to_editor():
+    block = os.getenv("REX_BLOCK", "")
+    editor = os.getenv("TESSERA_REX_EDITOR", "")
+    pattern = r"block:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+    if not Path(__file__).with_name("rex.lua").is_file() or not all(
+            re.fullmatch(pattern, value) for value in (block, editor)):
+        raise SystemExit("No linked Rex editor. Use the tab picker or 'tessera -- editor' to edit a file.")
+    executable = shutil.which("rex")
+    if not executable:
+        raise SystemExit("Rex CLI unavailable. Use the Rex tab picker.")
+    os.execv(executable, [executable, "--autostart=false", "focus", "-s", block, editor])
 
 
 def select(parser, args, active):
@@ -149,13 +167,7 @@ exec {shlex.quote(str(dest / 'pln-native'))} "$@"
 set -eu
 export TESSERA_BUNDLE={shlex.quote(str(dest))}
 case "${{1:-}}" in
-  doctor|modules|rollback) exec python3 "$TESSERA_BUNDLE/manage.py" "$@" ;;
-  editor)
-    if [ "$#" = 1 ] && [ -f "$TESSERA_BUNDLE/rex.lua" ]; then
-      case "${{REX_BLOCK:-}}/${{TESSERA_REX_EDITOR:-}}" in
-        block:*/block:*) exec rex --autostart=false focus -s "$REX_BLOCK" "$TESSERA_REX_EDITOR" ;;
-      esac
-    fi ;;
+  doctor|modules|rollback|editor) exec python3 "$TESSERA_BUNDLE/manage.py" "$@" ;;
 esac
 """)
     launcher.chmod(0o755)
@@ -194,9 +206,11 @@ def main():
     parser.add_argument("--prefix", type=Path, default=Path.home() / ".local/opt/tessera")
     if Path(__file__).name == "manage.py":
         import sys
+        if sys.argv[1:] == ["editor"]:
+            return_to_editor()
         opts = {"doctor": "--doctor", "modules": "--list-builds", "rollback": "--rollback"}
         if len(sys.argv) < 2 or sys.argv[1] not in opts or len(sys.argv) != (3 if sys.argv[1] == "rollback" else 2):
-            parser.error("Use tessera doctor, modules or rollback BUILD")
+            parser.error("Use tessera doctor, modules, editor or rollback BUILD")
         args = parser.parse_args(["--prefix", str(ROOT), opts[sys.argv[1]], *sys.argv[2:]])
     else:
         args = parser.parse_args()

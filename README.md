@@ -101,6 +101,8 @@ From an editor running in Rex, select **Task → Prepare tabs**. Open
 **Agent terminal** or **Logs** to resume that worktree's tab. Use the Rex
 tab picker or `tessera editor` from a linked shell to return. These are
 workspace terminals; assigning an Inbox recipient remains a separate step.
+Outside a linked shell, `tessera editor` reports the missing link. To open
+a file named `editor`, use `tessera -- editor`.
 
 For the combined workflow use `./install.sh --modules nvim,agent,review,jira,browser,rex`.
 Ask the assigned agent to save a proposal in `PLAN.md` at the worktree root.

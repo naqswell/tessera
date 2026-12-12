@@ -164,7 +164,9 @@ In Mobile, one main panel takes the full width:
 - In a modular Rex installation, **Task → Prepare tabs** keeps the editor
   active and creates missing Agent and Logs tabs. Tap **Agent terminal**
   or **Logs** to switch. Use the Rex tab picker to return while a command
-  is running. See [Rex task tabs](../../../README.md#rex-task-tabs).
+  is running. At a linked shell prompt, `tessera editor` returns to the
+  original editor. Use `tessera -- editor` to edit a file by that name.
+  See [Rex task tabs](../../../README.md#rex-task-tabs).
 - A module opened from this start screen offers `←` to return without closing
   its reader. Use `× Close` in the menu to dispose of the panel.
 - Files shows the current folder and `←` instead of hidden editor tabs.

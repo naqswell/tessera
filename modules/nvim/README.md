@@ -100,8 +100,9 @@ Use the canonical worktree path and an existing regular file. Configuration
 applies on creation; close the old Logs tab yourself before changing its
 command. Selecting either row creates only that tab if needed. Use Rex's
 tab picker to switch back without interrupting a process. At a shell prompt
-in either tab, `tessera editor` focuses the original editor block. To edit
-a file literally named `editor`, use `tessera -- editor`.
+in either tab, `tessera editor` focuses the original editor block. An
+unlinked shell reports a missing link instead of launching another editor.
+To edit a file literally named `editor`, use `tessera -- editor`.
 
 Links are scoped to the editor's `REX_BLOCK` and worktree. Under
 `stdpath('state')/rex-workspaces`, Tessera stores returned block IDs and
