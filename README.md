@@ -62,6 +62,25 @@ Optional `$XDG_CONFIG_HOME/tessera/local.lua` (default `~/.config/tessera/local.
 returns a table, e.g. `return { messages = false, jira = { profiles = {}, projects = {} } }`.
 No provider, credentials, hooks or session are set up automatically.
 
+### Project task rules
+
+With `nvim` and `jira` installed, add this field to the table in `local.lua`
+alongside `jira`. Bind the same checkout in `jira.projects` and restart.
+
+```lua
+task_rules = {
+  [vim.fn.expand('~/Projects/platsdk')] = {
+    base = 'develop', branch = 'feature/{key}', folder = 'platsdk-{key}',
+  },
+},
+```
+
+**Jira → issue → Start task** previews a new branch and a separate worktree.
+For `PAY-1661`, **Create** checks out `feature/PAY-1661` in the sibling
+`platsdk-PAY-1661` at the displayed local `develop` commit. No fetch or
+agent assignment. Remove the rule to hide the action; existing worktrees
+remain. See [project rules](modules/nvim/README.md#project-task-rules).
+
 ## From plan to publication
 
 Open **Project → Task** (or **Task workspace** on narrow screens), or `:TaskWorkspace` from a

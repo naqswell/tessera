@@ -40,6 +40,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/tools" ccusage
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - run: |
+          (cd modules/nvim/nvim/.config/nvim && nvim --headless -u NONE -i NONE -n -l tests/check_task_start.lua)
           (cd shared/ui-core && nvim --headless -u NONE -i NONE -n -l tests/nvim.lua)
           (cd shared/nvim-presentation && nvim --headless -u NONE -i NONE -n -l tests/check.lua)
           TESSERA_UI_CORE="$PWD/shared/ui-core" TESSERA_PRESENTATION="$PWD/shared/nvim-presentation" sh modules/jira/nvim/tests/run.sh

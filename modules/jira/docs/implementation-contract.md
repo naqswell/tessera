@@ -128,6 +128,13 @@ Mouse clicks activate controls/results; keyboard alternatives remain available.
 Native scrolling and selection remain usable. Do not modify global mouse,
 clipboard, terminal or shell settings.
 
+Optional `setup.task_for(canonical_root, source_id)` resolves once per panel
+and returns nil or a host callback `start_task(key, current, origin)`.
+Only a loaded matching issue exposes **Start task**. The host checks
+`current()` before mutation and navigation; `origin` contains the original
+tab, window and buffer IDs. Git policy, preview and creation belong to the
+host. A new checkout inherits neither the panel binding nor an assignment.
+
 Requests are asynchronous. Superseded responses cannot overwrite current
 selection. Closing cancels pending work and late callbacks cannot reopen UI.
 Errors remain visible without deleting previously readable context.

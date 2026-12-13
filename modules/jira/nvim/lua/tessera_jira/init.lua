@@ -9,6 +9,7 @@ local dependency = require("tessera_jira.core_dependency")
 local reader = require("tessera_jira.reader")
 local presentation = require("tessera_jira.presentation")
 local active
+local task_for
 local resize_autocmd
 local text = renderer.text
 
@@ -99,6 +100,7 @@ render = function(s)
   local revision = s.revision
   local priorities = { search = 100, prepare = 90, send = 120, retry = 120, prepare_send = 120 }
   priorities.to_agent, priorities.resume, priorities.edit = 115, 116, 110
+  priorities.start_task = 121
   if s.profile.project_handoff and s.mode ~= "submission" then priorities.status = 119 end
   -- A paginated list also has a retained destination. Only committed
   -- history counts: a pending or failed Next does not create a page.
@@ -114,6 +116,7 @@ render = function(s)
     return priorities[id] or 50
   end
   local ids = { Search = "search", Refresh = "refresh", Next = "next", Back = "back",
+    ["Start task"] = "start_task",
     Prepare = "prepare", Close = "close", Draft = "draft", Details = "details",
     ["Prepare send"] = "prepare_send", Send = "send", Retry = "retry", Status = "status",
     ["To agent"] = "to_agent", Resume = "resume", Edit = "edit", ["Working..."] = "working" }
@@ -125,7 +128,7 @@ render = function(s)
     s.handlers[id] = fn
     controls[#controls + 1] = { id = id, label = busy and ("Loading " .. label) or label, enabled = enabled,
       busy = busy, unavailable_reason = not enabled and (busy and "Operation in progress" or "Action unavailable") or nil,
-      priority = priority(id), primary = (id == "back" and can_back)
+      priority = priority(id), primary = id == "start_task" or (id == "back" and can_back)
         or (s.profile.project_handoff == true and (id == "prepare_send" or id == "send" or id == "retry"
           or (id == "status" and s.mode ~= "submission") or id == "to_agent" or id == "resume" or id == "edit"))
         or (id == "close" and not can_back),
@@ -149,6 +152,17 @@ render = function(s)
   button("Back", function() back(s) end)
   button("Prepare", function() prepare(s) end)
   button("Close", function() close(s) end)
+  if s.start_task and s.mode == "issue" and s.detail and s.detail.key == s.selected then
+    button("Start task", function()
+      local epoch, key, started = s.handoff_epoch, s.selected, s.revision
+      local function current()
+        return active == s and valid(s) and s.revision == started and not s.loading
+          and not s.transferring and s.handoff_epoch == epoch and s.selected == key
+          and vim.api.nvim_get_current_tabpage() == s.tab and not s.resize_pending
+      end
+      if current() then s.start_task(key, current, vim.deepcopy(s.origin)) end
+    end, not s.loading)
+  end
   if draft.editable(s) then
     button("Edit", function() draft.begin(s, draft_ui(s), true) end, not s.loading)
   end
@@ -378,6 +392,7 @@ function M.open(context)
     history = {},
     jql = resolved.profile.jql,
     root = resolved.root,
+    start_task = task_for and task_for(resolved.root, resolved.profile.source_id),
     profile_name = resolved.profile_name,
     profile = resolved.profile,
     environment = resolved.environment,
@@ -450,7 +465,7 @@ function M.open(context)
     pattern = tostring(s.win), once = true,
     callback = function() vim.schedule(function() dispose(s) end) end,
   })
-  if s.profile.project_handoff then
+  if s.profile.project_handoff or s.start_task then
     s.leave = vim.api.nvim_create_autocmd("TabLeave", { callback = function()
       if vim.api.nvim_get_current_tabpage() == s.tab then s.handoff_epoch = (s.handoff_epoch or 0) + 1 end
     end })
@@ -672,6 +687,7 @@ function M.setup(options)
   local ok, reason = presentation.setup(options and options.presentation)
   if not ok then vim.notify(reason, vim.log.levels.WARN) end
   configuration.setup(options)
+  task_for = options and options.task_for
   M.start()
   registration.prime_sources()
   registration.changed()

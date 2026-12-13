@@ -219,6 +219,16 @@ Coverage includes the issue and all collected comments, not linked issue
 bodies, history or attachment contents. Collection is not an atomic upstream
 snapshot. The overview clearly says **Saved locally — not sent**.
 
+## Start task
+
+For the modular installation see [project task rules](../../../README.md#project-task-rules).
+With the offline fixture bound to a temporary Git root, use
+`task_rules = { [root] = { base = 'main', branch = 'demo/{key}' } }`
+alongside `jira` in the bundle options. With a committed local `main`,
+open **DEMO-1 → Start task** and inspect `demo/DEMO-1`. **Back** cancels;
+**Create** makes a separate checkout. Remove the rule and restart to hide
+the action. This does not prepare a handoff or change the panel's binding.
+
 ## Mobile project handoff
 
 Set `project_handoff = true` **inside a profile** with `handoff` configured

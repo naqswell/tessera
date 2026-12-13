@@ -7,6 +7,27 @@ The standalone installation below uses the legacy installer.
 A mouse-friendly Neovim setup for macOS with a VS Code / IntelliJ IDEA-inspired layout.
 The same configuration adapts to desktop windows and phone terminals.
 
+## Project task rules
+
+The modular `nvim,jira` installation supports optional
+[`task_rules` in local.lua](../../README.md#project-task-rules). Each key
+is an absolute path to an existing Git root matching the canonical Jira
+project. Each rule requires `base` (a local branch). `branch` defaults to
+`{key}`, `folder` to `<project>-{key}`. Both templates must contain `{key}`;
+use ASCII letters, digits, `_`, `-`, `.` and, for branches only, `/`.
+`parent` can point to an existing absolute directory outside the checkout;
+the default is the checkout's parent. For a second project use another entry,
+e.g. `[vim.fn.expand('~/Projects/app')] = { base = 'main', branch = 'fix/{key}' }`.
+
+**Start task** shows the exact local commit, branch and path. **Back**
+cancels. **Create** rechecks the preview, reserves a new directory and
+creates a new branch there. Missing or moved bases and occupied names stop
+creation. After a Git failure inspect the path and branch before retrying;
+there is no destructive cleanup. On success Files opens the checkout if
+the source window is still available. Open a file there for **Task → Agent**.
+Jira stays bound to its origin; a new checkout needs its own explicit Jira
+binding. Removing a rule and restarting disables creation for that project.
+
 ## Task workspace
 
 Open **Task** on the mobile project screen, **Task workspace** from the editor's

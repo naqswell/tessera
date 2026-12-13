@@ -27,6 +27,7 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
   if enabled('jira') then
     require('tessera_jira').setup(vim.tbl_extend('force', {
       presentation = { enabled = true }, profiles = {}, projects = {},
+      task_for = options.task_rules and require('task_start').configure(AgentLayout, options.task_rules),
     }, options.jira or {}))
   end
   if enabled('review') then

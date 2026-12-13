@@ -10,6 +10,10 @@ unconfigured projects.
 
 ## Build and offline demo
 
+In the modular editor, [project task rules](../../README.md#project-task-rules)
+optionally add **Start task** to an issue. Git creation belongs to the host.
+The standalone reader and access executable need no Git configuration.
+
 Use Rust with Cargo, Git and Neovim 0.11+ on macOS. From an empty directory:
 
 ```sh
