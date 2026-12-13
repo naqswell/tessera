@@ -35,6 +35,12 @@ matching waiting session. **Changes** summarizes the current unstaged Git
 diff; **Review** shows the assigned agent's recorded turn statistics and
 opens the independent worktree Review hub. These counts may differ.
 
+On a modular host, **Switch task** opens the worktree picker. Choosing
+an open task returns to Agent for that worktree. **Change agent** instead
+opens the explicit assignment picker for the current worktree. It is
+unavailable while a message is pending. **Discard** on an unsent message
+preview asks before removing the local text.
+
 **Message → Preview → Send** submits a single line to the explicit
 assignment. Back from preview retains the draft in memory per worktree,
 host and session until teardown. A message never implicitly includes the

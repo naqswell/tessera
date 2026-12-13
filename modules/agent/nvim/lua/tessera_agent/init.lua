@@ -194,7 +194,7 @@ local function open(p, origin, intent)
     Failed = 'Error', Partial = 'Warning', Stopped = 'Warning', ['?'] = 'Error' }
   local function paint(lines, actions, back, view, status_key)
     if not focused(s) then return end
-    s.route = nil
+    s.route, s.refit = nil, nil
     s.revision = s.revision + 1
     local revision = s.revision
     actions[#actions+1] = { id = 'back', label = 'Back', primary = true, run = back or quit }
@@ -284,14 +284,29 @@ local function open(p, origin, intent)
           if index == 2 and focused(s) and revision == s.revision and epoch == s.epoch then write(item) end
         end)
       end
-      actions[1] = { id = 'send', label = submit, priority = 30, run = confirm }
+      if p.runtime.send then
+        actions[1] = { id = 'send', label = submit, priority = 30, run = confirm }
+      else
+        lines[1] = 'Demo preview · delivery disabled'
+      end
       if item.plan and not item.sent then
-        actions[2] = { id = 'cancel', label = 'Discard preview', priority = 20, run = function()
+        actions[#actions+1] = { id = 'cancel', label = 'Discard preview', priority = 20, run = function()
           if p.drafts[draft_key(item.to)] == item then p.drafts[draft_key(item.to)] = nil end
           refresh()
         end }
       elseif not item.sent then
-        actions[2] = { id = 'edit', label = 'Edit', priority = 20, run = function() compose(item.to, return_to) end }
+        actions[#actions+1] = { id = 'edit', label = 'Edit', priority = 20, run = function() compose(item.to, return_to) end }
+        actions[#actions+1] = { id = 'discard', label = 'Discard', run = function()
+          local revision, epoch = s.revision, s.epoch
+          host.touch_select({ 'Keep', 'Discard' }, { prompt = 'Discard unsent message?', confirm = 'Discard', touch = true },
+            function(_, index)
+              local key = draft_key(item.to)
+              if index ~= 2 or not focused(s) or revision ~= s.revision or epoch ~= s.epoch
+                or not workspace() or p.drafts[key] ~= item or item.sent or item.busy then return end
+              p.drafts[key] = nil
+              if return_to then return_to() else refresh() end
+            end)
+        end }
       else lines[#lines+1] = 'Retry uses the same request.' end
     end
     paint(lines, actions, return_to or function() refresh() end)
@@ -347,10 +362,15 @@ local function open(p, origin, intent)
     vim.wo[s.win].linebreak = true
     paint(lines, actions, function() dashboard(nil, saved) end)
   end
-  dashboard = function(notice, view)
+  dashboard = function(notice, view, cached)
     vim.wo[s.win].linebreak = false
     local data = s.data or {}
-    local status, to, message, short, turn, earlier = assignment(p, root, s.data)
+    local status, to, message, short, turn, earlier
+    if cached then
+      status, to, message, short, turn, earlier = unpack(cached, 1, 6)
+    else
+      status, to, message, short, turn, earlier = assignment(p, root, s.data)
+    end
     p.summary = { root = root, status = status, short = short }
     local width = api.nvim_win_get_width(s.win)
     local lines = { ' ↻ ' .. status .. (to and ' · ' .. text(to.host) or ''),
@@ -366,19 +386,6 @@ local function open(p, origin, intent)
     end
     local modules, snapshot = {}, host.module_snapshot()
     for i = 1, #snapshot do modules[snapshot[i].id] = true end
-    if modules.jira then
-      local ok, issue = pcall(p.issue or function() end, root)
-      local selected = ok and type(issue) == 'table' and issue.worktree == root and type(issue.key) == 'string'
-      row('issue', selected and text(issue.key) or 'Jira',
-        selected and teaser(text(issue.summary), width-3) or 'Choose a project issue', 5,
-        function() jump('jira:main') end, 'Jira')
-    end
-    local plan = require('tessera_agent.plan').read(root)
-    if plan then
-      local result = p.plans[root]
-      row('plan', 'Plan', result and result.digest == plan.digest and vim.deep_equal(result.to, to)
-        and result.label or 'Read PLAN.md', 16, function() show_plan(to, vim.fn.winsaveview()) end)
-    end
     local has_reply = type(message) == 'string' and message:find('%S')
     local reply_label = earlier and 'Earlier reply' or 'Last reply'
     local function reader(saved, position)
@@ -396,7 +403,9 @@ local function open(p, origin, intent)
       paint(body, buttons, function() dashboard(notice, saved) end, position)
     end
     if has_reply then
-      row('reply', reply_label, teaser(message, width-3), 8, function() reader(vim.fn.winsaveview()) end)
+      local first_line = message:match('%S[^\r\n]*') or message
+      row('reply', reply_label, teaser(first_line, width-3), short == 'Waiting' and 24 or 8,
+        function() reader(vim.fn.winsaveview()) end)
     end
     if to and s.messages then
       local key = draft_key(to)
@@ -409,7 +418,8 @@ local function open(p, origin, intent)
       local d = p.drafts[key]
       local label = d and d.sent and 'Request' or status == 'Waiting for reply' and 'Reply' or 'Message'
       row('message', label, d and (d.busy and 'Sending…'
-        or d.sent and 'Check before retry' or 'Resume draft') or 'Preview before sending', 30, function() compose(to) end)
+        or d.sent and 'Check before retry' or 'Resume draft')
+        or (p.runtime.send and 'Preview before sending' or 'Demo · preview only'), 30, function() compose(to) end)
     end
     if s.data and p.choose_agent and type(data.pending_message) ~= 'table' then
       local function choose()
@@ -420,8 +430,40 @@ local function open(p, origin, intent)
         p.choose_agent(root, valid, function(ok) if ok and valid() then refresh() end end)
       end
       if to then
-        actions[#actions+1] = { id = 'assign', label = 'Change agent', run = choose }
+        row('assign', 'Change agent', 'Choose another session', 2, choose)
       else row('assign', 'Choose agent', 'Connected sessions', 30, choose) end
+    end
+    if host.task_actions == 1 and host.switch_tasks and origin.buftype == '' then
+      row('switch', 'Switch task', text(vim.fs.basename(root)), 12, function()
+        if not workspace() then return end
+        api.nvim_set_current_win(origin.win)
+        if not alive(s) or not workspace() or api.nvim_get_current_win() ~= origin.win then return end
+        host.switch_tasks(function()
+          if current == s and alive(s) and workspace() then api.nvim_set_current_win(s.win) end
+        end, function(selected, win)
+          if plugin ~= p or current ~= s or not alive(s) or api.nvim_get_current_win() ~= win then return end
+          local next_origin = host.capture_context(win)
+          if not next_origin or project(next_origin) ~= selected then return end
+          if selected == root and next_origin.buf == origin.buf then api.nvim_set_current_win(s.win); return end
+          close(s)
+          if api.nvim_get_current_win() ~= win then return end
+          local fresh = host.capture_context(win)
+          if fresh and fresh.buf == next_origin.buf and project(fresh) == selected then open(p, fresh) end
+        end)
+      end, 'Switch')
+    end
+    local plan = require('tessera_agent.plan').read(root)
+    if plan then
+      local result = p.plans[root]
+      row('plan', 'Plan', result and result.digest == plan.digest and vim.deep_equal(result.to, to)
+        and result.label or 'Read PLAN.md', 16, function() show_plan(to, vim.fn.winsaveview()) end)
+    end
+    if modules.jira then
+      local ok, issue = pcall(p.issue or function() end, root)
+      local selected = ok and type(issue) == 'table' and issue.worktree == root and type(issue.key) == 'string'
+      row('issue', selected and text(issue.key) or 'Jira',
+        selected and teaser(text(issue.summary), width-3) or 'Choose a project issue', 5,
+        function() jump('jira:main') end, 'Jira')
     end
     local changes = s.working
     local detail = changes and ('%s unstaged  +%d −%d'):format(file_count(#changes.files), changes.plus, changes.minus)
@@ -445,6 +487,11 @@ local function open(p, origin, intent)
     if p.terminal then row('terminal', 'Terminal', 'Workspace shell', 4, function() jump('terminal') end) end
     if to and not has_reply then lines[#lines+1] = '   No reply captured' end
     paint(lines, actions, nil, view, short)
+    s.refit = function()
+      if api.nvim_win_get_width(s.win) ~= width then
+        dashboard(notice, vim.fn.winsaveview(), { status, to, message, short, turn, earlier })
+      end
+    end
     s.route = function(next_intent)
       if focused(s) and workspace() then
         intent = next_intent
@@ -485,6 +532,9 @@ local function open(p, origin, intent)
       if not pending then dashboard(notice) end
     end)
   end
+  api.nvim_create_autocmd('VimResized', { group = p.group, buffer = s.buf, callback = function()
+    if focused(s) and api.nvim_get_current_win() == s.win and s.refit then s.refit() end
+  end })
   refresh()
 end
 

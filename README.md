@@ -101,6 +101,9 @@ From an editor running in Rex, select **Task → Prepare tabs**. Open
 **Agent terminal** or **Logs** to resume that worktree's tab. Use the Rex
 tab picker or `tessera editor` from a linked shell to return. These are
 workspace terminals; assigning an Inbox recipient remains a separate step.
+In **Task → Agent**, tap **Last reply** to read the full response or
+**Switch task** to open another worktree's Agent panel. **Change agent**
+changes the current task's assignment through the session picker.
 Outside a linked shell, `tessera editor` reports the missing link. To open
 a file named `editor`, use `tessera -- editor`.
 

@@ -26,7 +26,7 @@ function M.setup(group)
   api.nvim_create_autocmd('BufWipeout', { group = group, callback = function(ev) views[ev.buf] = nil end })
 end
 
-function M.open(host, ui, back)
+function M.open(host, ui, back, selected)
   M.remember()
   local win, origin = api.nvim_get_current_win(), api.nvim_get_current_buf()
   local tab = api.nvim_get_current_tabpage()
@@ -92,6 +92,14 @@ function M.open(host, ui, back)
         if api.nvim_get_current_buf() ~= item.buf then return end
         ui.workspace_root = item.root
         if saved and saved.name == item.path then vim.fn.winrestview(saved.view) end
+        if selected then
+          vim.schedule(function()
+            if api.nvim_get_current_win() == win and api.nvim_get_current_buf() == item.buf
+              and path(item.buf) == item.path and root(item.path) == item.root and not host.popup then
+              selected(item.root, win)
+            end
+          end)
+        end
       end,
     }
   end
@@ -122,7 +130,7 @@ function M.open(host, ui, back)
             end
           end
           if #choices == 0 then vim.notify('No other local worktrees'); return end
-          host.actions(choices, 'Worktrees', function() if current() then M.open(host, ui, back) end end,
+          host.actions(choices, 'Worktrees', function() if current() then M.open(host, ui, back, selected) end end,
             false, nil, nil, guard)
         end))
     end }

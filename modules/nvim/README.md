@@ -44,6 +44,8 @@ the corner controls. In Review, tap **Code** to inspect a note's original
 excerpt and **← Back** to resume writing.
 Choose **Later** to return to the source without saving. Task can suggest
 **Resume note** for this worktree, even after switching to another task.
+In **Task → Agent**, **Switch task** returns to the Agent panel for the
+selected open worktree without reassigning its recipient.
 In ordinary files this layout folds the action toolbar into the file header,
 freeing three rows. **More → General → Show toolbar** restores it. Drag over
 text to reveal **Copy**, **Add note** (when available on a saved

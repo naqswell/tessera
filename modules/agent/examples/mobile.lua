@@ -26,7 +26,9 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
     notes = true, last_turn = true, presentation = { enabled = true },
     source = require('comparison_source').adapter(), pln = wrapper, runtime = runtime,
   })
+  local activity = dofile(root .. '/modules/agent/examples/phone.lua')(vim.uv.cwd())
   require('tessera_agent').setup({
+    activity = activity,
     pln = wrapper, runtime = runtime, messages = false,
     issue = require('tessera_jira').current_issue, changes = AgentUI.diff,
   })

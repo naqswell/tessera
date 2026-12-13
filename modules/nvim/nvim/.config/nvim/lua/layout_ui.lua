@@ -701,11 +701,12 @@ function M.task_workspace(show_notifications)
   require('task_workspace').open(M, root, ui.diff, show_notifications == true)
 end
 function M.notifications() M.task_workspace(true) end
-function M.switch_tasks(back)
+function M.switch_tasks(back, selected)
   local state = M.state()
   if M.native_panel() or (state and state.kind ~= 'editor') then return end
   if state then api.nvim_set_current_win(state.win) end
-  require('task_switcher').open(M, ui, type(back) == 'function' and back or nil)
+  require('task_switcher').open(M, ui, type(back) == 'function' and back or nil,
+    type(selected) == 'function' and selected or nil)
 end
 function M.publish()
   local state = M.state()
