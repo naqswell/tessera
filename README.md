@@ -88,17 +88,18 @@ remain. See [project rules](modules/nvim/README.md#project-task-rules).
 
 ## From plan to publication
 
-Open **Project → Task** (or **Task workspace** on narrow screens), or `:TaskWorkspace` from a
+Open **Current task** on Project (**Task** or **Task workspace** in compact layouts), or `:TaskWorkspace` from a
 project file. The screen combines local Git state with the active Jira issue,
 agent and plan status, and Review counts when those modules are enabled.
 The highlighted action shows its reason under **Next**. Tap it to inspect
-the next step. **Refresh** rereads local
+the next step. Tap **↻** beside the project name or **Refresh** to reread local
 state. See the [workspace guide](modules/nvim/README.md#task-workspace).
 
-On mobile, use the bottom bar for **Files**, **Task**, **Agent**,
-**Changes** (or **Diff**) and **Review** when available. Inside a Rex
-installation the bottom **Agent** button switches to the worktree's
-terminal. For the Agent panel use **Task → Agent**. **Switch task** or
+On mobile, start with **Task** for the next step or **Switch task** to
+change projects. **More tools** holds occasional commands. Open a file to
+see the bottom bar with **Files**, **Task**, **Changes** (or **Diff**) and
+**Review** when available. **Shell** opens the Rex terminal; **Agent** opens
+the agent panel. **Switch task** or
 `:Tasks` resumes a file in another open worktree. **Browse worktrees**
 lists other local checkouts of the same repository. Mobile **Files**
 remembers the last folder, selection and scroll position per worktree
@@ -121,7 +122,7 @@ editor collects local events for the current session. Selecting `rex`
 also enables [Rex activity status](modules/nvim/README.md#notifications-and-rex)
 inside Rex. Set `rex_status = false` in `local.lua` to disable the indicator.
 
-From an editor running in Rex, select **Task → Prepare tabs**. Open
+From a mobile editor running in Rex, select **Task → More tools → Prepare tabs**. Open
 **Agent terminal** or **Logs** to resume that worktree's tab. Use the Rex
 tab picker or `tessera editor` from a linked shell to return. These are
 workspace terminals; assigning an Inbox recipient remains a separate step.
@@ -140,7 +141,7 @@ See [Agent](modules/agent/nvim) for status and assignment requirements.
 
 Open **Review → Turn history** to compare completed iterations, then
 **Check fixes → Remaining → Code** to inspect outstanding feedback.
-On mobile, **Project → Publish → Branch status** shows the locally tracked
+On mobile, **Project → More tools → Publish → Branch status** shows the locally tracked
 branch and ahead/behind counts without fetching. Use **Prepare commit** for
 a local commit. **Git → Publish** offers separate
 push and pull request previews and GitHub Actions status for HEAD.

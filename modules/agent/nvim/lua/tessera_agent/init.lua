@@ -213,6 +213,8 @@ local function open(p, origin, intent)
         if focused(s) and revision == s.revision and api.nvim_get_current_win() == s.win then fn() end
       end
       if a.first_row then
+        a.row_only = vim.g.tessera_task_navigation == true and host.native_panel_mobile
+          and host.native_panel_mobile() or false
         local role = 'Action'
         if a.id == 'refresh' then role = status_roles[status_key] or 'Heading'
         elseif (a.id == 'message' and status_key == 'Waiting') or (a.id == 'assign' and status_key == 'None')

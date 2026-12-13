@@ -272,6 +272,16 @@ local function draw_native(r)
   local height = layout.native_panel_mobile() and available >= 18 and 6 or (available >= 6 and 2 or 1)
   height = math.min(height, math.max(1, available - 2))
   local rows = height == 6 and 3 or 1
+  -- A list whose actions already have touch targets needs only navigation.
+  local list = vim.g.tessera_task_navigation == true and layout.native_panel_mobile() and not r.status
+    and #r.actions > 1
+  for _, action in ipairs(r.actions) do
+    if not action.row_only and action.key ~= 'action:back' and action.key ~= 'action:close' then
+      list = false
+      break
+    end
+  end
+  if list then height = rows end
   local status_row = presentation.enabled() and r.status and height >= 2 and available >= height + 4 and height + 1 or nil
   if status_row then height = height + 1 end
   if not valid(r.chrome) then
@@ -375,7 +385,7 @@ local function draw_native(r)
   for _, item in ipairs(nav) do if item.id ~= 'nav:module' then fixed = fixed + item.width end end
   title.width = math.max(1, width - fixed)
   band(nav, 1, rows)
-  if height > 1 then
+  if height > 1 and not list then
     local primary = {}
     -- A dedicated Actions control is worth 12 cells only when a labeled action
     -- still fits beside it. On a 20-cell narrow Desktop chrome it would force

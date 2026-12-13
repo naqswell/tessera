@@ -148,9 +148,9 @@ In Mobile, one main panel takes the full width:
   information. **Back** returns to the source. Reopen from the same file
   to resume a retained workspace. If the worktree changes, open it again
   from a file in the intended project.
-- With modular bottom navigation, **Files** stays left. **Task**, **Agent**,
+- In files with modular bottom navigation, **Files** stays left. **Task**, **Agent**,
   **Diff** or **Changes**, and **Review** appear as available. In Rex the
-  Agent button targets the workspace shell; **Task → Agent** opens the
+  **Shell** replaces Agent and opens the workspace shell; **Task → Agent** opens the
   dashboard. **Task → Switch task** (`:Tasks`) resumes the last listed file
   in a worktree. **Browse worktrees** opens another local checkout in Files.
 - **Notifications** (`:TaskNotifications`) lists recent local events,
@@ -161,7 +161,7 @@ In Mobile, one main panel takes the full width:
   the bottom bar or status line. Tap an unread count to open Notifications.
   An agent state without a count opens Task. **●** means unsaved edits
   when the full label does not fit.
-- In a modular Rex installation, **Task → Prepare tabs** keeps the editor
+- In a modular Rex installation, **Task → More tools → Prepare tabs** on mobile keeps the editor
   active and creates missing Agent and Logs tabs. Tap **Agent terminal**
   or **Logs** to switch. Use the Rex tab picker to return while a command
   is running. At a linked shell prompt, `tessera editor` returns to the

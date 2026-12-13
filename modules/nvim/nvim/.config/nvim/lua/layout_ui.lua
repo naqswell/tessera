@@ -126,7 +126,7 @@ function M.chrome(state)
   local toolbar = compact and not review and (state.kind ~= 'editor' or not state.show_tools) and 0 or 3
   -- Three bands (project, action, paging) and one real editor line.
   local start = available >= 10 and vim.o.columns >= 20 and start_visible(state)
-  local task_bar = vim.g.tessera_task_navigation == true and state.kind == 'editor'
+  local task_bar = vim.g.tessera_task_navigation == true and state.kind == 'editor' and not start
     and not compact and vim.o.columns >= 34
   if task_bar then navigation = 3 end
   local slim = task_bar and not start and state.buf and api.nvim_buf_is_valid(state.buf)
@@ -2144,7 +2144,7 @@ function M.navigation(state)
       state.task_root = root
       state.task_status, state.task_short, state.task_unread = require('task_notifications').summary(root)
       controls[#controls+1] = { key = 'task_workspace', label = 'Task' }
-      local agent = rex.available() and { key = 'rex-agent', label = 'Agent', root = root }
+      local agent = rex.available() and { key = 'rex-agent', label = 'Shell', root = root }
         or module_button('agent:main', 'Agent')
       if agent then controls[#controls+1] = agent end
       controls[#controls+1] = { key = 'diff', label = width >= 37 and 'Changes' or 'Diff' }
@@ -2333,7 +2333,7 @@ local function start_lines(state, height)
   local summaries = state.project and state.project.root == git and state.project.summaries or {}
   local function band(items)
     for _, item in ipairs(items) do
-      item.summary = summaries[item.project or item.key]
+      item.summary = summaries[item.project or item.key] or item.hint
       item.top = #lines + 1
       controls[#controls + 1] = item
     end
@@ -2403,6 +2403,59 @@ local function start_lines(state, height)
   end
   if git and not dashboard then items[#items+1] = git_card end
   items[#items + 1] = { key = 'usage', label = 'Usage', action = usage_menu }
+  if git and vim.g.tessera_task_navigation == true then
+    -- Project already has Files and the module cards. Keep one route per
+    -- destination and put occasional commands behind a single menu.
+    local main, extra, task = {}, {}, nil
+    for _, item in ipairs(items) do
+      if item.key == 'task' then
+        task = item
+        if item.peer then extra[#extra+1] = item.peer end
+        item.peer = nil
+      elseif item.key == 'diff' or item.project then
+        main[#main+1] = item
+      else
+        extra[#extra+1] = item
+        if item.peer then extra[#extra+1] = item.peer end
+      end
+    end
+    local _, unread = require('task_notifications').list(git)
+    summaries.task = unread > 0 and { unread .. ' unread', '●' .. unread } or nil
+    local switch = { key = 'switch_tasks', label = 'Switch task', action = function() M.switch_tasks() end }
+    local cards = {}
+    for _, item in ipairs(main) do
+      cards[#cards+1] = item
+      if item.peer then cards[#cards+1] = item.peer end
+    end
+    if width >= 30 and height >= 3 * (#cards + 4) then
+      local hints = { ['jira:main'] = 'Browse issues', ['agent:main'] = 'Read and reply',
+        ['review:hub'] = 'Notes and fixes', diff = 'Inspect files' }
+      for _, card in ipairs(cards) do
+        card.peer = nil
+        if hints[card.key] then card.hint = { hints[card.key] } end
+      end
+      main = cards
+      task.label, switch.label = 'Current task', 'Switch task'
+      task.hint, switch.hint = { '· Next step' }, { '· Open another worktree' }
+      table.insert(main, 1, switch)
+    elseif width >= 30 then task.peer = switch
+    else table.insert(main, 1, switch) end
+    table.insert(main, 1, task)
+    main[#main+1] = { key = 'project_more', label = 'More tools', action = function()
+      if project_root() ~= git then return end
+      local entries = {}
+      for _, item in ipairs(extra) do
+        local run = toolbar_action(state, item)
+        if run then
+          entries[#entries+1] = { label = item.label, action = function()
+            if M.state() == state and start_visible(state) and project_root() == git then run() end
+          end }
+        end
+      end
+      M.actions(entries, 'Project tools')
+    end }
+    items = main
+  end
   local capacity = math.floor((height - 3) / 3)
   if #items > capacity then capacity = capacity - 1 end
   state.start_limit = math.max(0, #items - capacity)

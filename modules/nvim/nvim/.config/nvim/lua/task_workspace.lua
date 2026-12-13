@@ -114,6 +114,7 @@ function M.open(host, repository, desktop_changes, show_notifications)
     revision = revision + 1
     local version = revision
     local info = data.git
+    local simple = vim.g.tessera_task_navigation == true and host.native_panel_mobile() and not panel.inbox
     local lines = { ' ' .. vim.fn.strtrans(vim.fs.basename(root)),
       info and (' ' .. vim.fn.strtrans(info.branch) .. ' · ' .. info.head:sub(1, 8))
         or (data.read and ' Git status unavailable' or ' Reading Git status…') }
@@ -126,12 +127,16 @@ function M.open(host, repository, desktop_changes, show_notifications)
     end },
       { id = 'refresh', label = 'Refresh', enabled = true, priority = 10, run = function() refresh() end } }
     local roles = { 'Heading', info and 'Muted' or data.read and 'Warning' or 'Info' }
+    if simple then
+      lines[1] = ' ↻ ' .. vim.fn.strtrans(vim.fs.basename(root))
+      actions[2].first_row, actions[2].last_row, actions[2].row_only = 1, 2, true
+    end
     local function row(label, detail, priority, run, detail_role)
       local first = #lines + 1
       lines[first], lines[first + 1] = ' › ' .. label, '   ' .. detail
       roles[first], roles[first + 1] = 'Action', detail_role or 'Muted'
       actions[#actions+1] = { id = 'row-' .. first, label = label, enabled = true, priority = priority,
-        first_row = first, last_row = first + 1, run = function()
+        first_row = first, last_row = first + 1, row_only = simple, run = function()
           if not current() or api.nvim_get_current_win() ~= win or revision ~= version or visit ~= data then return end
           if not source() then vim.notify('Project changed · reopen Task workspace'); return end
           run()
@@ -220,8 +225,13 @@ function M.open(host, repository, desktop_changes, show_notifications)
       view.topline = math.min(view.topline, view.lnum)
     else
       local hint, next_action, reason = next_step()
-      row(hint, 'Next · ' .. reason, 40, next_action)
-      roles[#lines - 1] = 'Active'
+      if simple and next_action == refresh then
+        lines[#lines+1] = ' ' .. reason
+        roles[#lines] = 'Muted'
+      else
+        row(hint, 'Next · ' .. reason, 40, next_action)
+        roles[#lines - 1] = 'Active'
+      end
       row('Switch task', 'Open worktrees', 6, function()
         from_source(function() host.switch_tasks(function()
           if source() then api.nvim_set_current_win(win) end
@@ -233,13 +243,28 @@ function M.open(host, repository, desktop_changes, show_notifications)
         paint(data, true)
       end, unread > 0 and 'Info' or 'Muted')
       contributions(false)
-      row('Changes', info and ('%d tracked edits'):format(info.working) or 'Working tree', 30, working)
+      if not simple or next_action ~= working then
+        row('Changes', info and ('%d tracked edits'):format(info.working) or 'Working tree', 30, working)
+      end
       contributions(true)
-      row('Prepare commit', info and ('%d staged · %d new · %d conflicts'):format(info.staged, info.untracked, info.conflicts)
-        or 'Inspect staging', 8, prepare)
-      row('Publish', info and changes.branch_status(info) or 'Branch, PR and CI', 5, publish)
       local rex = require('rex_workspace')
-      if rex.available() then
+      if simple then
+        row(panel.tools and 'Hide tools' or 'More tools', rex.available() and 'Commit, publish and Rex' or 'Commit and publish',
+          4, function()
+            panel.tools = not panel.tools
+            paint(data)
+            if panel.tools then api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(buf), 0 }) end
+          end)
+      end
+      local tools = not simple or panel.tools
+      if tools and (not simple or next_action ~= prepare) then
+        row('Prepare commit', info and ('%d staged · %d new · %d conflicts'):format(info.staged, info.untracked, info.conflicts)
+          or 'Inspect staging', 8, prepare)
+      end
+      if tools and (not simple or next_action ~= publish) then
+        row('Publish', info and changes.branch_status(info) or 'Branch, PR and CI', 5, publish)
+      end
+      if tools and rex.available() then
         local function switch(role)
           return function()
             rex.open(host, root, role, function()

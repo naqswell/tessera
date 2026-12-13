@@ -67,14 +67,18 @@ unstaged edits, staging or branch status. The **Next** detail names the
 module or Git state behind the suggestion. It does not send or publish.
 Notifications keep the visible event and cursor anchored as newer events
 arrive, while that event remains in the session history.
-Use **Refresh** to reread the worktree and module summaries. The active Jira
+Tap **↻** beside the project name or **Refresh** to reread the worktree and module summaries. The active Jira
 issue is a navigation aid, not an automatic binding to a branch or agent.
 
 ### One-handed navigation
 
-The modular editor shows a bottom bar on Project and in files at 34 or
-more columns with at least 15 usable rows. Files stays left. **Agent**
-opens the linked Rex shell when configured, otherwise the Agent panel.
+The modular Git start screen puts **Current task** (**Task** in compact layouts)
+and **Switch task** first. Tall screens show one action per row with hints.
+Use **More tools** for file search, Git and other utilities. In Task,
+**More tools** expands commit, publication and Rex controls. Tap the rows
+directly in Task and Agent. The bottom bar appears in files at 34 or
+more columns with at least 15 usable rows. Files stays left. **Shell**
+opens the linked Rex terminal; without Rex, **Agent** opens the panel.
 **Task → Agent** always targets the panel. **Diff** becomes **Changes**
 at 37 columns. Buttons highlight on press; dragging cancels the tap.
 Compact layouts give space back to the editor. Disable
@@ -126,7 +130,8 @@ When space is tight **●** replaces **● Unsaved** beside the status controls.
 ## Rex task tabs
 
 Select `rex` in the modular installer and start `tessera` in a Rex terminal
-at the project root. Open **Task → Prepare tabs**. The existing terminal
+at the project root. Open **Task → More tools → Prepare tabs** on mobile
+or **Task → Prepare tabs** on desktop. The existing terminal
 stays in focus. Two full-width tabs are created in its Rex session:
 
 - **Agent terminal** opens a shell at the worktree. Run or resume the
@@ -163,7 +168,7 @@ remove the saved links after closing the editor.
 
 ## Notifications and Rex
 
-Open **Project → Notifications** (30 columns or wider), **Task → Notifications**,
+Open **Project → More tools → Notifications** (30 columns or wider), **Task → Notifications**,
 **General → Notifications** or `:TaskNotifications`. Each view filters the
 editor's last 60 events to one canonical worktree. Tap an event to mark it
 read and open the corresponding section in its current state. **Mark all

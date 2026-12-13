@@ -19,7 +19,9 @@ require('tessera_agent').setup({
 })
 ```
 
-Open **Agent** from the project or a file. Tap the status or **Refresh**
+Open **Agent** from the project or **Task → Agent** from a file. In the
+modular mobile dashboard, tap the rows directly. **Shell** opens a Rex
+terminal when available. Tap the status or **Refresh**
 to read local assignment and turn metadata. The last observed turn is
 not a heartbeat. An optional `activity(root, to)` adapter may supply a
 cached `{worktree, host, session, status = 'waiting', message}`. Only
