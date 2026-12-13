@@ -148,6 +148,8 @@ In Mobile, one main panel takes the full width:
   information. **Back** returns to the source. Reopen from the same file
   to resume a retained workspace. If the worktree changes, open it again
   from a file in the intended project.
+- In mobile Project, tap either the name or its aligned detail to open an
+  action. Menu descriptions start under their labels.
 - In files with modular bottom navigation, **Files** stays left. **Task**, **Agent**,
   **Diff** or **Changes**, and **Review** appear as available. In Rex the
   **Shell** replaces Agent and opens the workspace shell; **Task → Agent** opens the

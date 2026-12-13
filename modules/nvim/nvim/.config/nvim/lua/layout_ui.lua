@@ -367,22 +367,22 @@ function M.tree_cards(main)
       end
       if node.type ~= 'file' and node.type ~= 'directory' then return line end
       local size = api.nvim_win_get_width(state.winid)
-      local card = M.button_lines(line:content(), size)
+      local card = M.button_lines(line:content(), size, nil, false, 'left')
       local Line = require('nui.line')
       local middle = Line()
       local badge = file_badges.get(active, node.path or node:get_id())
-      if badge and size >= 16 then
-        local room = size - 3 - vim.fn.strdisplaywidth(badge.badge)
-        local name = M.short_name(vim.trim(line:content()), room)
-        middle:append('│', 'NeoTreeIndentMarker')
+      if badge and size >= 16 and vim.fn.strdisplaywidth(badge.badge) <= size - 6 then
+        local room = size - 5 - vim.fn.strdisplaywidth(badge.badge)
+        local name = M.short_name(line:content(), room)
+        middle:append('│ ', 'NeoTreeIndentMarker')
         middle:append(name, node.type == 'directory' and 'NeoTreeDirectoryName' or 'NeoTreeFileName')
         middle:append(string.rep(' ', room + 1 - vim.fn.strdisplaywidth(name)))
         middle:append(badge.badge, require('presentation').enabled() and 'TesseraUIActive' or 'DiagnosticInfo')
-        middle:append('│', 'NeoTreeIndentMarker')
-      elseif line:width() <= size - 2 then
-        middle:append('│', 'NeoTreeIndentMarker')
+        middle:append(' │', 'NeoTreeIndentMarker')
+      elseif line:width() <= size - 4 then
+        middle:append('│ ', 'NeoTreeIndentMarker')
         middle:append(line)
-        middle:append(string.rep(' ', size - 2 - line:width()))
+        middle:append(string.rep(' ', size - 3 - line:width()))
         middle:append('│', 'NeoTreeIndentMarker')
       else
         middle:append(card[2], node.type == 'directory' and 'NeoTreeDirectoryName' or 'NeoTreeFileName')
@@ -1429,8 +1429,25 @@ function M.actions(entries, title, back, layout_menu, section, on_close, guard)
         busy = entry and entry.busy, checked = entry and entry.checked }
       if entry and entry.busy then text = 'Loading: ' .. text end
       local renderer = require('presentation')
+      local width = api.nvim_win_get_width(picker.list.win.win)
+      -- Keep a fixed marker column so focus, icons and checkboxes never
+      -- change the starting cell of a menu label or its description.
+      if vim.g.tessera_task_navigation == true and width >= 20 then
+        local marker = focused and '›' or item.icon or ''
+        if visual.checked ~= nil then marker = visual.checked and '[x]' or '[ ]'
+        elseif visual.busy then marker = '…'
+        elseif not visual.enabled then marker = '!' end
+        if item.detail or vim.fn.strdisplaywidth(marker) > 3 then marker = '' end
+        local prefix = marker .. string.rep(' ', 4 - vim.fn.strdisplaywidth(marker))
+        local label = prefix .. M.short_name(item.detail and (entry.description or '') or text, width - 8)
+        local line = M.button_lines(label, width, nil, false, 'left')[item.part]
+        local group = item.detail and (renderer.enabled() and 'TesseraUIMuted' or 'Comment')
+          or focused and (renderer.enabled() and 'TesseraUIFocus' or 'Visual')
+          or not visual.enabled and (renderer.enabled() and 'TesseraUIDisabled' or 'Comment')
+          or (renderer.enabled() and 'TesseraUIAction' or 'Normal')
+        return { { line, group } }
+      end
       if item.detail then
-        local width = api.nvim_win_get_width(picker.list.win.win)
         local hint = M.button_lines(entry.description or '', width, nil, false, 'left')[2]
         return { { hint, renderer.enabled() and 'TesseraUIMuted' or 'Comment' } }
       end
@@ -1573,7 +1590,7 @@ function M.button_lines(text, width, icon, icon_on_top, align, visual)
     top = string.rep('─', math.floor(space / 2)) .. icon .. string.rep('─', math.ceil(space / 2))
   end
   local left, right
-  if align == 'left' then left, right = 1, math.max(0, padding - 1)
+  if align == 'left' then left, right = math.min(1, padding), math.max(0, padding - 1)
   else left, right = math.floor(padding / 2), math.ceil(padding / 2) end
   return { '┌' .. top .. '┐',
     '│' .. string.rep(' ', left) .. text .. string.rep(' ', right) .. '│',
@@ -1587,7 +1604,7 @@ function M.button_byte_span(win, row, first_cell, last_cell)
   return first, last_cell >= vim.fn.strdisplaywidth(line) and #line
     or math.max(first, vim.fn.virtcol2col(win, row, last_cell + 1) - 1)
 end
-draw_buttons = function(controls, width)
+draw_buttons = function(controls, width, project)
   local required, icons_width, minimum = 0, 0, {}
   for index, control in ipairs(controls) do
     minimum[index] = math.max(vim.fn.strdisplaywidth(control.label) + 2, control.min_width or 0)
@@ -1603,21 +1620,36 @@ draw_buttons = function(controls, width)
     end
     required = required + icons_width
   end
+  local equal = vim.g.tessera_task_navigation == true and #controls > 0
+  for _, control in ipairs(controls) do
+    if math.max(vim.fn.strdisplaywidth(control.label) + 2, control.min_width or 0) > math.floor(width / #controls) then
+      equal = false
+    end
+  end
   local lines, first = { '', '', '' }, 1
   for index, control in ipairs(controls) do
     local size = required <= width and minimum[index] + math.floor((width - required) / #controls)
       or math.floor(width / #controls)
+    if equal then size = math.floor(index * width / #controls) - first + 1 end
     if index == #controls then size = width - first + 1 end
     control.first, control.last = first, first + size - 1
     local label = control.label
+    local column = project and #controls == 1 and size >= 32 and vim.fn.strdisplaywidth(label) <= 14
     if control.summary then
       for _, detail in ipairs(control.summary) do
-        local candidate = label .. (control.project and ' · ' or ' ') .. detail
-        if vim.fn.strdisplaywidth(candidate) > size - 2 then candidate = label .. ' ' .. detail end
-        if vim.fn.strdisplaywidth(candidate) <= size - 2 then label = candidate; break end
+        if column then
+          local value = label .. string.rep(' ', 15 - vim.fn.strdisplaywidth(label)) .. '│ ' .. detail
+          if vim.fn.strdisplaywidth(value) <= size - 4 then label = value; break end
+        else
+          local candidate = label .. (control.project and ' · ' or ' ') .. detail
+          local limit = size - (project and 4 or 2)
+          if vim.fn.strdisplaywidth(candidate) > limit then candidate = label .. ' ' .. detail end
+          if vim.fn.strdisplaywidth(candidate) <= limit then label = candidate; break end
+        end
       end
     end
-    local card = M.button_lines(label, size, label == control.label and M.icon(label) or nil, icon_on_top)
+    local icon = not project and label == control.label and M.icon(label) or nil
+    local card = M.button_lines(label, size, icon, icon_on_top, column and 'left' or 'center')
     for row = 1, 3 do lines[row] = lines[row] .. card[row] end
     first = first + size
   end
@@ -2337,12 +2369,12 @@ local function start_lines(state, height)
       item.top = #lines + 1
       controls[#controls + 1] = item
     end
-    vim.list_extend(lines, draw_buttons(items, width))
+    vim.list_extend(lines, draw_buttons(items, width, vim.g.tessera_task_navigation == true))
   end
   local name = vim.fn.strtrans(vim.fn.fnamemodify(root, ':t'))
   local edge = navigation_prefix(width)[2].last
   controls[1] = { key = 'files', label = 'Files', first = 1, last = edge, top = 1 }
-  local files = M.button_lines('  ▤' .. string.rep(' ', edge - 10) .. 'Files', edge)
+  local files = M.button_lines('Files', edge, icons.Files)
   local caption = (git and '↻ ' or '') .. (name ~= '' and name or 'Project')
   local branch = git and state.project and state.project.root == git and state.project.branch
   if branch and vim.fn.strdisplaywidth(caption) + 9 <= width - edge then
@@ -2436,12 +2468,12 @@ local function start_lines(state, height)
       end
       main = cards
       task.label, switch.label = 'Current task', 'Switch task'
-      task.hint, switch.hint = { '· Next step' }, { '· Open another worktree' }
+      task.hint, switch.hint = { 'Next step' }, { 'Open another worktree', 'Open task' }
       table.insert(main, 1, switch)
     elseif width >= 30 then task.peer = switch
     else table.insert(main, 1, switch) end
     table.insert(main, 1, task)
-    main[#main+1] = { key = 'project_more', label = 'More tools', action = function()
+    main[#main+1] = { key = 'project_more', label = 'More tools', hint = { 'Search, Git and more', 'Search, Git' }, action = function()
       if project_root() ~= git then return end
       local entries = {}
       for _, item in ipairs(extra) do

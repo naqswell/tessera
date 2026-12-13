@@ -74,6 +74,11 @@ issue is a navigation aid, not an automatic binding to a branch or agent.
 
 The modular Git start screen puts **Current task** (**Task** in compact layouts)
 and **Switch task** first. Tall screens show one action per row with hints.
+Names and hints share fixed columns. Each row is one touch target. On
+shorter screens paired actions share equal widths when the labels fit.
+Menu icons, checkmarks and focus indicators have a dedicated gutter.
+Wrapped panel text keeps its indentation; Files preserves tree indentation
+when a status badge appears.
 Use **More tools** for file search, Git and other utilities. In Task,
 **More tools** expands commit, publication and Rex controls. Tap the rows
 directly in Task and Agent. The bottom bar appears in files at 34 or

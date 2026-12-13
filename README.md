@@ -96,7 +96,8 @@ the next step. Tap **↻** beside the project name or **Refresh** to reread loca
 state. See the [workspace guide](modules/nvim/README.md#task-workspace).
 
 On mobile, start with **Task** for the next step or **Switch task** to
-change projects. **More tools** holds occasional commands. Open a file to
+change projects. On tall screens, names line up on the left and details
+on the right. Tap anywhere in the row. **More tools** holds occasional commands. Open a file to
 see the bottom bar with **Files**, **Task**, **Changes** (or **Diff**) and
 **Review** when available. **Shell** opens the Rex terminal; **Agent** opens
 the agent panel. **Switch task** or

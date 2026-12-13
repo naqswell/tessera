@@ -86,7 +86,7 @@ local ok, err = pcall(function()
   wait('return AgentLayout.state().controls[6].label=="Git"')
   lua([[local s=AgentLayout.state()
     header=s.controls[1].last
-    assert(vim.fn.strcharpart(s.toolbar_lines[2],header-6,5)=='Files')
+    assert(vim.fn.strcharpart(s.toolbar_lines[2],0,header):find('▤ Files',1,true))
   ]])
   tap('files')
   wait('return AgentLayout.state().kind=="files" and vim.bo.filetype=="neo-tree"')
@@ -139,7 +139,7 @@ local ok, err = pcall(function()
     local fixed=lua([[local s=AgentLayout.state()
       local edge=s.controls[1].last
       return {vim.api.nvim_win_get_position(s.toolbar)[1]+1,edge-7,edge,
-        vim.fn.strcharpart(s.toolbar_lines[2],edge-6,5)}]])
+        vim.fn.strcharpart(s.toolbar_lines[2],0,edge):match('▤ (Files)')}]])
     local function same_tap()
       for _,phase in ipairs({'press','release'}) do rpc('nvim_input_mouse','left',phase,'',0,fixed[1],fixed[2]) end
     end

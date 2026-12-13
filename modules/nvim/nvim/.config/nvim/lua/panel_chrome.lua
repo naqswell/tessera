@@ -272,9 +272,13 @@ local function draw_native(r)
   local height = layout.native_panel_mobile() and available >= 18 and 6 or (available >= 6 and 2 or 1)
   height = math.min(height, math.max(1, available - 2))
   local rows = height == 6 and 3 or 1
+  local aligned = vim.g.tessera_task_navigation == true and layout.native_panel_mobile()
+  if aligned and vim.wo[r.win].wrap then
+    if not vim.wo[r.win].breakindent then vim.wo[r.win].breakindent = true end
+    if vim.wo[r.win].breakindentopt ~= 'min:12' then vim.wo[r.win].breakindentopt = 'min:12' end
+  end
   -- A list whose actions already have touch targets needs only navigation.
-  local list = vim.g.tessera_task_navigation == true and layout.native_panel_mobile() and not r.status
-    and #r.actions > 1
+  local list = aligned and not r.status and #r.actions > 1
   for _, action in ipairs(r.actions) do
     if not action.row_only and action.key ~= 'action:back' and action.key ~= 'action:close' then
       list = false
@@ -329,8 +333,10 @@ local function draw_native(r)
         text = {}
         for part = 1, rows do text[part] = part == (rows == 3 and 2 or 1) and padded or blank end
       elseif presentation.enabled() then
-        text = rows == 3 and presentation.button(item.label, size, nil, false, nil, visual)
-          or { presentation.compact(item.label, size, visual) }
+        -- Focus and press use highlights; don't shift the label during a tap.
+        local marks = aligned and { checked = visual.checked, busy = visual.busy, enabled = visual.enabled } or visual
+        text = rows == 3 and presentation.button(item.label, size, nil, false, 'center', marks)
+          or { presentation.compact(item.label, size, marks) }
       elseif rows == 3 then text = layout.button_lines(item.label, size)
       else
         local label = item.label
@@ -425,9 +431,19 @@ local function draw_native(r)
     if reserve > 0 then
       -- Share unused space among primary actions, keeping overflow flush right.
       if rows == 3 then
+        local equal = aligned and #primary > 0
+        for _, item in ipairs(primary) do
+          if vim.fn.strdisplaywidth(item.label) + 2 > math.floor((width - reserve) / #primary) then equal = false end
+        end
+        local edge = 0
         for i, item in ipairs(primary) do
-          local extra = math.floor((width - used) / (#primary - i + 1))
-          item.width, used = item.width + extra, used + extra
+          if equal then
+            local last = math.floor(i * (width - reserve) / #primary)
+            item.width, edge = last - edge, last
+          else
+            local extra = math.floor((width - used) / (#primary - i + 1))
+            item.width, used = item.width + extra, used + extra
+          end
         end
       end
       primary[#primary + 1] = { id = 'nav:actions', label = 'Actions', enabled = true,
