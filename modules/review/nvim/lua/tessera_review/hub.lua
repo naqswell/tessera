@@ -68,6 +68,8 @@ function M.open(origin)
   local function paint(data)
     cached = data
     local lines, controls = {}, actions()
+    local simple = vim.g.tessera_task_navigation == true and layout and layout.native_panel_mobile
+      and layout.native_panel_mobile()
     if checking then
       lines = { '', '' }
       local function changes(mode)
@@ -99,7 +101,7 @@ function M.open(origin)
         lines[first + 1] = '   ' .. detail
         if run then
           controls[#controls + 1] = { id = id, label = id == 'prepare' and 'Prepare' or label,
-            first_row = first, last_row = first + 1,
+            first_row = first, last_row = first + 1, row_only = simple,
             priority = id == 'prepare' and 25 or id == 'staged' and 20 or -1, run = run }
         end
       end
@@ -129,6 +131,7 @@ function M.open(origin)
           if first and title then lines[#lines + 1] = ' ' .. title end
           first = false
           item.first_row = #lines + 1
+          item.row_only = simple
           lines[#lines + 1] = ' › ' .. item.label
           lines[#lines + 1] = '   ' .. item.detail
           item.last_row = #lines
@@ -279,10 +282,16 @@ function M.open(origin)
       row('history', 'Turn history', 'Browse saved turns', 6,
         function() require('tessera_review.last_turn').history(child()) end)
     end
-    group(nil, { 'resume-note', 'recipient', 'changes', 'drafts', 'send', 'checks', 'followup', 'assign' })
-    group('Plannotator', { 'browser', 'browser-result', 'inbox' })
-    group('Iterations', { 'turn', 'history' })
-    group('Git', { 'commit-check' })
+    if simple then
+      group(nil, { 'resume-note', 'changes', 'drafts', 'recipient', 'send', 'checks', 'followup', 'assign', 'commit-check' })
+      group('Iterations', { 'turn', 'history' })
+      group('Plannotator', { 'browser-result', 'browser', 'inbox' })
+    else
+      group(nil, { 'resume-note', 'recipient', 'changes', 'drafts', 'send', 'checks', 'followup', 'assign' })
+      group('Plannotator', { 'browser', 'browser-result', 'inbox' })
+      group('Iterations', { 'turn', 'history' })
+      group('Git', { 'commit-check' })
+    end
     reader:set(lines, controls, false)
     if hub_view and reader:valid() then
       api.nvim_win_call(reader.win, function() vim.fn.winrestview(hub_view) end)

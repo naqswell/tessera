@@ -149,8 +149,13 @@ See [Agent](modules/agent/nvim) for status and assignment requirements.
 
 Open **Review → Turn history** to compare completed iterations, then
 **Check fixes → Remaining → Code** to inspect outstanding feedback.
-In Changes, **↑ Edit** and **↓ Edit** move through edits; **List** returns
-to the file list at the end of the review. On mobile, **Project → More tools → Publish → Branch status** shows the locally tracked
+On a phone, **Changes** opens the file list or goes straight to the only
+changed file. Tap the **▾ filename** to jump between edits. Use the bottom
+row to switch files, comment or mark a file **Seen**. **Back** returns
+to the list. **More → Compare changes** switches Git views and
+**More → Publish** opens the commit and publication steps.
+In **Review**, tap the rows directly, from **Changes** through **Commit check**.
+On mobile, **Project → More tools → Publish → Branch status** shows the locally tracked
 branch and ahead/behind counts without fetching. Use **Prepare commit** for
 a local commit. The modular **Publish** menu groups **Prepare commit**, **Push**,
 **Create PR** and **CI status** in order. **Git → Publish** offers separate

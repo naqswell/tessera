@@ -215,15 +215,18 @@ changed blocks, `‹ File` and `File ›` switch files, and `←` returns to the
 list. One file opens directly. For multiple edits, tap the `▾` filename
 or **More → Jump to edit**. Large maps group edits into ranges. `L` is
 the new line; `Old L` is a deletion. Back restores the selected group.
-With modular navigation, the full-height Changes header uses **← Back**,
-**Menu** and **Files** from 43 columns. At phone widths the arrows have
-at least six cells each from 30 columns. Below 42 columns the multi-file
-reader prioritizes file arrows; use the edit map for multiple changes.
-Review actions that do not fit remain in **More**.
+With modular navigation (30+ columns and 15+ usable rows), the file list has
+one header: **Back**, the comparison title and **More**. Open a file to
+see its position in the filtered list. The bottom row switches files and
+offers **Comment** and **Seen** with Review. The last file has **List**;
+**Back** also restores the list. Tap the **▾ filename** for individual edits.
+For a single file with multiple edits the bottom arrows step through edits.
+Use **More → Compare changes** for Working, Staged, Branch and Commits,
+**More → Publish** for Git publication and **More → Drafts** for notes.
 Maps require a complete unified patch within the 500,000-byte preview limit.
 With Review enabled, tap `All ▾` to filter by locally loaded comments;
 open Drafts to refresh them. **Seen** records progress for the displayed
-file revision; **N unseen ›** resumes across the full comparison. Last
+file revision; **More → Next unviewed file** resumes across the full comparison. Last
 Turn shows changes observed during the assigned session's iteration.
 Files, Terminal and Git replace editor tabs with the current title and a
 far-left `←`. Back preserves the originating file, tree position or shell.
@@ -306,7 +309,8 @@ Clipboard permissions and OSC 52 support depend on the client.
 
 ## Changes and branch comparison
 
-**Changes → Compare** switches what the diff shows. Working compares tracked files
+**Changes → More → Compare changes** (or **Compare** on the classic toolbar)
+switches what the diff shows. Working compares tracked files
 on disk with the staging area; Staged shows what would go into the next commit.
 Branch compares two branch tips without local edits. Commits shows the changes
 made by a selected commit. The optional Review plugin owns its separate review
@@ -376,7 +380,7 @@ Drag the right edge of the Changes list to see longer paths.
 The width survives Columns / Stack / Inline and Desktop / Mobile changes.
 The activity bar stays at the far left after Diffview rebuilds its windows.
 
-To compare branches, use **Changes → Compare → Branch** or desktop More → Compare branches.
+To compare branches, use **Changes → More → Compare changes → Branch** or desktop More → Compare branches.
 Choose a local or remote branch. The comparison uses that branch's tip and the current HEAD; uncommitted and unsaved edits are excluded.
 It does not check out a branch or change working files.
 
@@ -388,7 +392,7 @@ Empty or still-loading diffs do not offer unsafe layout switches.
 Inline selects a file with one click. Switching back to Columns / Stack retains that selection.
 Its close button exits the Inline view.
 
-In **Changes → Compare → Commits**, select a commit to see its changed files and diff. The list follows the current HEAD history, with Older/Newer commits for additional pages; selecting a commit never checks it out. Initial commits compare against the empty tree; merge commits compare against their first parent.
+In **Changes → More → Compare changes → Commits**, select a commit to see its changed files and diff. The list follows the current HEAD history, with Older/Newer commits for additional pages; selecting a commit never checks it out. Initial commits compare against the empty tree; merge commits compare against their first parent.
 
 Desktop More → File history remains available for history limited to the current file.
 Tab / Shift-Tab and More → Prev file / Next file move between review entries.

@@ -64,6 +64,19 @@ with tempfile.TemporaryDirectory(prefix="Tessera test ") as directory:
           vim.cmd('qa!')
         end, 800)"""], cwd=home, env=env, timeout=180, check=True)
     assert not (home / "config/nvim").exists()
+    project = home / "example"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    files = [project / "first.txt", project / "second.txt"]
+    for path in files:
+        path.write_text("before\n")
+    subprocess.run(["git", "add", "."], cwd=project, check=True)
+    for path in files:
+        path.write_text("after\n")
+    env["TESSERA_CHANGES_CHECK"] = str(root / "tests/changes.lua")
+    subprocess.run([current / "bin/tessera", "--headless", "-i", "NONE", "-c",
+                    "lua vim.schedule(function() dofile(vim.env.TESSERA_CHANGES_CHECK) end)"],
+                   cwd=project, env=env, timeout=30, check=True)
     env.update(TESSERA_TEST_UI_CORE=str(root / "shared/ui-core"),
                TESSERA_TEST_PRESENTATION=str(root / "shared/nvim-presentation"),
                TESSERA_TEST_HOST_NVIM=str(root / "modules/nvim/nvim/.config/nvim"),
@@ -71,4 +84,4 @@ with tempfile.TemporaryDirectory(prefix="Tessera test ") as directory:
                TESSERA_NVIM_REVIEW="none")
     subprocess.run(["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l",
                     "nvim/tests/check_agent.lua"], cwd=root / "modules/agent", env=env, check=True)
-    print("PASS: minimal, update, Jira CLI, Agent without Review UI, full startup")
+    print("PASS: minimal, update, Jira CLI, Agent without Review UI, full startup, mobile Changes")

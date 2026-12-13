@@ -117,8 +117,14 @@ newer and earlier completed turns. Tap a file and use the file arrows to
 read all intervening edits, including manual changes. For anchored comments,
 open a single saved turn rather than the read-only comparison.
 
-With notes enabled, open a file in mobile Changes and tap **Mark viewed**
-(`□ Seen`) to toggle it. **Next unseen** skips viewed files and wraps.
+In the modular phone layout, tap rows in **Review** directly. **Changes**,
+**Drafts**, recipient selection, **Check fixes** and **Commit check** come
+before iteration and browser tools. Inside Changes, use the bottom **Comment**
+and **□ Seen** buttons. **More → Next unviewed file** skips viewed files
+and wraps. The check appears after the filename so paths stay aligned.
+
+On the classic toolbar, tap **Mark viewed** (`□ Seen`) to toggle it.
+**Next unseen** skips viewed files and wraps.
 In lists of four or more files, or once progress exists, the **N unseen ›**
 shortcut resumes at the first unviewed file across the whole comparison
 when toolbar space permits. The host's **▾** filename opens an edit map

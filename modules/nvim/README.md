@@ -82,8 +82,12 @@ when a status badge appears.
 In Jira, use **Comments** to read the discussion and **Actions** for
 secondary commands. In Agent, **Reply** sits beneath the message.
 **Agent → Plan** supports local approval and edit requests without a browser.
-In Changes, the file counter follows the filtered list. On the last file,
-**List** returns to the overview without changing review marks.
+In the modular phone layout (30+ columns, 15+ usable rows), **Changes**
+shows a file list with **Back** and **More**. Tap a file to read its patch.
+The counter and bottom file arrows follow the filter. With Review enabled,
+use **Comment** and **Seen** below the code. On the last file, **List**
+returns to the overview without changing review marks. Use **More → Compare
+changes** to switch Git views or **More → Publish → Prepare commit** to stage.
 Use **More tools** for file search, Git and other utilities. In Task,
 **More tools** expands commit, publication and Rex controls. Tap the rows
 directly in Task and Agent. The bottom bar appears in files at 34 or
@@ -245,7 +249,7 @@ NVIM_UI=mobile nvim
 Tap **Changes**. Choose a file if there are several. Tap **▾** in the
 filename or **More → Jump to edit** for a file with multiple edits. Pick
 a range and then a line. **←** returns to the list or the previous screen.
-**Staged** shows what is in the index. Reading either view needs no agent.
+**More → Compare changes → Staged** shows what is in the index. Reading either view needs no agent.
 
 ### Optional modules in this development checkout
 

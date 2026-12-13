@@ -79,7 +79,8 @@ local function summary(page)
   local label = page.filter == nil and 'All' or page.filter and 'With' or 'Without'
   if page.filter ~= nil then label = label .. ' ' .. page.filter_label end
   local prefix = (page.filter_label and label .. ' ▾  ' or '')
-  lines[1] = (' %s%d %s   +%d  −%d'):format(prefix, #page.visible, #page.visible == 1 and 'file' or 'files', plus, minus)
+  local total = vim.g.tessera_task_navigation == true and '' or ('   +%d  −%d'):format(plus, minus)
+  lines[1] = (' %s%d %s%s'):format(prefix, #page.visible, #page.visible == 1 and 'file' or 'files', total)
   if #page.visible == 0 then lines[2] = ' No matches. Tap the filter above.' end
   return lines, { summary = display }
 end

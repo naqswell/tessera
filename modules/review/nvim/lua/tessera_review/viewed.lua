@@ -24,8 +24,9 @@ function M.paint(buf, index)
   if not index or index.selected then return end
   for _, file in ipairs(index.files) do
     if file.row and seen[file.digest] then
+      local aligned = vim.g.tessera_task_navigation == true
       vim.api.nvim_buf_set_extmark(buf, M.ns, file.row - 1, 0, {
-        virt_text = { { '✓ ', 'TesseraUIActive' } }, virt_text_pos = 'inline' })
+        virt_text = { { aligned and '✓' or '✓ ', 'TesseraUIActive' } }, virt_text_pos = aligned and 'eol' or 'inline' })
     end
   end
 end

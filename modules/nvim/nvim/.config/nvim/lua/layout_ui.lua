@@ -124,6 +124,11 @@ function M.chrome(state)
   local tabs = compact and state.kind ~= 'editor' and 0 or M.tabs_height()
   local review = state.kind == 'working' or state.kind == 'staged' or state.kind == 'compare' or state.kind == 'history'
   local toolbar = compact and not review and (state.kind ~= 'editor' or not state.show_tools) and 0 or 3
+  local reader = review and vim.g.tessera_task_navigation == true and not compact and vim.o.columns >= 30
+  if reader then
+    local page = changes_page.active(state)
+    if not ((page and page.index) or state.single_change or state.change_rows) then toolbar = 0 end
+  end
   -- Three bands (project, action, paging) and one real editor line.
   local start = available >= 10 and vim.o.columns >= 20 and start_visible(state)
   local task_bar = vim.g.tessera_task_navigation == true and state.kind == 'editor' and not start
@@ -142,7 +147,8 @@ function M.chrome(state)
     and not vim.b[state.buf].media_pdf
   local height = math.max(1, available - tabs - toolbar - navigation)
   local padding = state.kind == 'files' and height >= 3 and height % 3 or 0
-  return { compact = compact, start = start, tabs = tabs, toolbar = toolbar, top = tabs + toolbar,
+  return { compact = compact, start = start, tabs = tabs, toolbar = toolbar, reader = reader,
+    top = reader and tabs or tabs + toolbar,
     height = height - padding, padding = padding, navigation = navigation, task_bar = task_bar, slim = slim,
     selection_bar = selection_bar }
 end
@@ -927,8 +933,8 @@ function M.git(mode, revision, root, title, history_entry)
       and changes_page.open(state, text, metadata, contents) then return end
     if not text or text == '' then
       text = 'No ' .. mode .. ' changes'
-      if mode == 'working' then text = text .. '\n\nTracked files match the staging area.\nTap Staged to check the next commit.'
-      elseif mode == 'staged' then text = text .. '\n\nNothing queued for the next commit.\nTap Working to see unstaged edits.' end
+      if mode == 'working' then text = text .. '\n\nTracked files match the staging area.\nMore → Compare changes → Staged'
+      elseif mode == 'staged' then text = text .. '\n\nNothing queued for the next commit.\nMore → Compare changes → Working' end
     end
     if #text > 500000 then text = text:sub(1, 500000) .. '\nPreview truncated.' end
     if not contents(vim.split(text, '\n', { plain = true })) then return end
@@ -936,6 +942,11 @@ function M.git(mode, revision, root, title, history_entry)
     local saved_view = state.review.inline_active and state.review.inline and state.review.inline.preview or state.review.mobile_view
     if saved_view then
       api.nvim_win_call(state.win, function() vim.fn.winrestview(saved_view) end)
+    elseif M.chrome(state).reader and state.single_change and state.single_change.changes[1] then
+      local first = state.single_change.changes[1]
+      api.nvim_win_call(win, function()
+        vim.fn.winrestview({ lnum = first, col = 0, topline = math.max(1, first - 3) })
+      end)
     elseif state.review.commit and state.review.mode == 'history' then
       for row, line in ipairs(api.nvim_buf_get_lines(state.patch, 0, -1, false)) do
         if line == 'commit ' .. state.review.commit then
@@ -961,7 +972,7 @@ function M.git(mode, revision, root, title, history_entry)
       end
     else source.unsupported(ticket, mode == 'history' and 'History comparison encoding is unsupported'
       or 'Comparison metadata or complete rendered patch is unavailable') end
-    if state.change_rows and alive() then M.tabs(state); M.toolbar(state) end
+    if alive() and (state.change_rows or M.chrome(state).reader) then M.decorate(state) end
   end))
 end
 function M.picker_options(title)
@@ -1003,6 +1014,7 @@ function M.menu(section)
   api.nvim_set_current_win(state.win)
   local registry = require('module_registry')
   local module_batch = registry.begin(state.win)
+  local reader = section == 'file' and M.chrome(state).reader
   local function add(label, action)
     entries[#entries + 1] = { label = label, action = action,
       display = action == ui.change_mode and 'Compare changes' or nil }
@@ -1077,16 +1089,20 @@ function M.menu(section)
     add('Stop command', M.terminal_interrupt)
   elseif state.kind ~= 'editor' then
     title = M.panel_title(state)
-    add('← Back', changes_back)
+    if not reader then add('← Back', changes_back) end
     local count, open = changes_page.map(state)
     if count then add(('Jump to edit · %d'):format(count), open) end
     add('Git scope', ui.change_mode)
-    add('Changes', ui.diff)
-    add('Staged changes', ui.staged)
-    add('Prepare commit', ui.prepare_commit)
+    if not reader then
+      add('Changes', ui.diff)
+      add('Staged changes', ui.staged)
+      add('Prepare commit', ui.prepare_commit)
+    end
     add('Publish', ui.publish)
-    add('Compare branches', ui.compare_branches)
-    add('Commits', ui.commits)
+    if not reader then
+      add('Compare branches', ui.compare_branches)
+      add('Commits', ui.commits)
+    end
   else
     local name = vim.fn.fnamemodify(api.nvim_buf_get_name(state.buf), ':t')
     title = 'File: ' .. (name ~= '' and name or 'Untitled')
@@ -1122,8 +1138,16 @@ function M.menu(section)
         and valid(state.win) and api.nvim_win_get_buf(state.win) == buf then ui.close() end
     end)
   end
+  local visible = {}
+  if reader then
+    for _, control in ipairs(state.controls or {}) do
+      if control.module then visible[control.key] = true end
+    end
+  end
   for _, entry in ipairs(module_batch and registry.entries(section == 'general' and 'general' or 'context', module_batch) or {}) do
-    entries[#entries + 1] = entry
+    if not visible[entry.id] and not (reader and entry.id == 'review:note' and not entry.enabled) then
+      entries[#entries + 1] = entry
+    end
   end
   local popup = M.actions(entries, title, nil, false, section)
   return popup
@@ -1776,7 +1800,7 @@ function M.tabs(state)
     end
   end
   local width, height = vim.o.columns, chrome.tabs
-  local prefix = not chrome.task_bar and not chrome.compact and width >= 26 and navigation_prefix(width) or {}
+  local prefix = not chrome.reader and not chrome.task_bar and not chrome.compact and width >= 26 and navigation_prefix(width) or {}
   local remaining = width - (prefix[2] and prefix[2].last or 0)
   state.header_entry = nil
   if #prefix > 0 and state.kind ~= 'files' and state.kind ~= 'terminal' then
@@ -1794,7 +1818,7 @@ function M.tabs(state)
     end
   end
   local compact = chrome.compact and chrome.toolbar == 0 and state.kind == 'editor'
-  local more_width = (chrome.slim or compact) and width >= 24 and 8 or 0
+  local more_width = (chrome.reader or chrome.slim or compact) and width >= 24 and 8 or 0
   local compact_save = compact and chrome.selection_bar and width >= 31 and vim.bo[state.buf].modifiable
   local changes_width = compact and width >= 35 and repository(state)
     and (compact_save and width < 41 and 6 or 10) or 0
@@ -1825,7 +1849,7 @@ function M.tabs(state)
   local controls, lines, column = {}, { '', '', '' }, 1
   local function add(label, size, control)
     local card = M.button_lines(label, size, control.menu and icons.More, false, 'center',
-      control.title and { active = true } or nil)
+      control.title and not chrome.reader and { active = true } or nil)
     control.first, control.last, control.ranges = column, column + size - 1, {}
     for row = 1, 3 do
       control.ranges[row] = { #lines[row], #lines[row] + #card[row] }
@@ -1839,6 +1863,12 @@ function M.tabs(state)
   for _, item in ipairs(prefix) do add(item.label, item.last - item.first + 1, item) end
   if browsing then
     local title = M.panel_title(state)
+    if chrome.reader then
+      remaining = remaining - more_width
+      if state.single_change then title = vim.fs.basename(state.single_change.name)
+      elseif state.kind == 'working' and not (state.changes and state.changes.index) then title = 'Changes' end
+      title = M.short_name(title, remaining - back - 2)
+    end
     if state.kind == 'files' then
       local tree = require('neo-tree.sources.manager').get_state_for_window(state.win)
       local folder = vim.fn.fnamemodify(tree and tree.path or vim.fn.getcwd(), ':t')
@@ -1848,7 +1878,7 @@ function M.tabs(state)
     if count then
       local name = state.single_change and vim.fs.basename(state.single_change.name) or title
       local room = remaining - back - 4
-      local full = ('%d edits · %s'):format(count, name)
+      local full = chrome.reader and name or ('%d edits · %s'):format(count, name)
       if vim.fn.strdisplaywidth(full) <= room then name = full
       elseif vim.fn.strdisplaywidth(name) > room and not state.single_change then
         name = vim.fs.basename(state.changes.files[state.changes.index].name)
@@ -1925,7 +1955,8 @@ function M.tabs(state)
   end
   state.tab_controls = controls
   local focus = browsing and { controls[1] } or controls
-  if browsing then vim.list_extend(focus, prefix) end
+  if chrome.reader then focus = controls
+  elseif browsing then vim.list_extend(focus, prefix) end
   bind_focus(state, 'tabs', state.tabs, focus,
     function(control)
       if control.selection_only then M.navigation_click(control.first, 1)
@@ -2655,7 +2686,7 @@ function M.toolbar(state)
     and not (page and page.index)
   local controls = {}
   local compact_actions = false
-  if ((page and page.index) or (state.kind == 'staged' and state.single_change)) and columns < 51 then
+  if not chrome.reader and ((page and page.index) or (state.kind == 'staged' and state.single_change)) and columns < 51 then
     for _, e in ipairs(require('module_registry').entries('context')) do
       if e.enabled and e.shortcut and e.priority > 100 then compact_actions = true; break end
     end
@@ -2664,6 +2695,7 @@ function M.toolbar(state)
   local touch_diff = vim.g.tessera_task_navigation == true and review_state and columns >= 30
     and ((page and page.index) or state.change_rows)
   if touch_diff then more_width = columns >= 46 and 8 or 6 end
+  if chrome.reader then more_width = 0 end
   local used = more_width
   local function add(key, label, action)
     local size = math.max(touch_diff and 6 or 0, vim.fn.strdisplaywidth(label) + 2)
@@ -2720,6 +2752,36 @@ function M.toolbar(state)
     end
     if not changes or columns >= 46 then add('search', columns >= 51 and 'Search text' or 'Search') end
     if #controls < 3 and not changes then add('find', 'Find file') end
+  elseif chrome.reader then
+    local entries = require('module_registry').entries('context')
+    local function review_button(id)
+      for _, entry in ipairs(entries) do
+        if entry.id == id and entry.shortcut then
+          local label = id == 'review:note' and columns >= 36 and entry.shortcut or entry.compact or entry.shortcut
+          local before = #controls
+          add(id, label)
+          if #controls > before then
+            local c = controls[#controls]
+            c.module, c.surface, c.shortcut = entry.module, 'context', entry.shortcut
+          end
+          return
+        end
+      end
+    end
+    local forward
+    changes_page.controls(state, function(key, label, action)
+      if key == 'next_file' or key == 'file_list' then
+        forward = { key, label, action }
+      elseif not page or (key == 'prev_file' and page.positions[page.index] > 1) then add(key, label, action) end
+    end, columns)
+    if forward then used = used + 8 end
+    review_button('review:note')
+    review_button('review:viewed')
+    if forward then
+      used = used - 8
+      add(unpack(forward))
+    end
+    if #controls == 0 then add('change_mode', 'Compare changes') end
   elseif review_state then
     local function navigation(key, label, action)
       if touch_diff and page and page.index and columns < 42
@@ -2737,6 +2799,7 @@ function M.toolbar(state)
   end
   local lines
   if chrome.start then lines, controls = start_lines(state, chrome.toolbar)
+  elseif chrome.reader then lines = draw_buttons(controls, columns)
   else
     -- Keep the overflow target at the same edge across workspace transitions.
     local left = changes and 11 or 0
@@ -2752,7 +2815,7 @@ function M.toolbar(state)
     for row = 1, 3 do lines[row] = lines[row] .. more[row] end
     controls[#controls + 1] = { key = 'more', label = 'More', first = columns - more_width + 1, last = columns }
   end
-  local config = { relative = 'editor', row = chrome.tabs, col = 0,
+  local config = { relative = 'editor', row = chrome.reader and chrome.top + chrome.height or chrome.tabs, col = 0,
     width = vim.o.columns, height = chrome.toolbar, border = 'none', style = 'minimal', focusable = true, mouse = true, zindex = 25 }
   if not valid(state.toolbar) then
     local buf = api.nvim_create_buf(false, true)
