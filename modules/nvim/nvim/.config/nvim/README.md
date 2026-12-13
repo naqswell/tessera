@@ -129,9 +129,8 @@ In Mobile, one main panel takes the full width:
 
 - A single empty unnamed editor with room for large controls shows Files and
   the project name. In a Git project tap `↻` on the title to refresh. Changes
-  counts unstaged tracked files; Git lists staged, new and conflicted files.
-  When space permits, the title includes the branch and **Publish** shows
-  commits ahead (`↑`) and behind (`↓`) the locally cached upstream.
+  counts unstaged tracked files. When space permits, the title includes the branch.
+  In the modular mobile layout **More tools** contains Git and publication actions.
   Open **Publish → Branch status** for the full branch, HEAD, upstream
   and file counts, or **Git → Publish** below 30 columns. Refresh does not
   fetch. No upstream is different from an in-sync branch.
@@ -139,7 +138,7 @@ In Mobile, one main panel takes the full width:
   and Agent the assigned session's turn status when available. Enable
   `vim.g.tessera_project_status = true` for fresh local plugin reads on
   entry and focus; otherwise modules can show cached data until you refresh.
-  The dashboard puts Git above file actions, other modules and Usage. Scroll or tap Next/Previous
+  Scroll or tap Next/Previous
   when needed. Typing starts in the same buffer.
 - **Task** or **Task workspace** (`:TaskWorkspace`) groups the current worktree's
   branch, issue, agent, plan, review and Git actions. Tap a row or its
@@ -328,7 +327,8 @@ choose **Stage N** to include whole files from disk. **Unstage N** removes
 them from the next commit while keeping the files on disk. A partially
 staged file has two rows; staging it replaces the partial selection.
 
-**Message** saves a one-line draft in memory for this worktree and branch.
+In the modular mobile layout, **Publish → Prepare commit** also opens this
+panel. After staging, **Message** saves a one-line draft in memory for this worktree and branch.
 **Preview** shows the branch, message, all staged paths and Git's staged
 diff. Use **Edit** or Back to revise it. **Commit… → Commit** creates a
 local commit; Cancel keeps the preview. Git hooks and signing still apply.

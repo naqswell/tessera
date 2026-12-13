@@ -319,15 +319,51 @@ local function open(p, origin, intent)
     if not plan then vim.notify('Save a regular PLAN.md at the project root (up to 256 KiB)'); return end
     local result = p.plans[root]
     local same = result and result.digest == plan.digest and vim.deep_equal(result.to, to)
+    local mobile = vim.g.tessera_task_navigation == true and host.native_panel_mobile and host.native_panel_mobile()
+    local draft = to and p.drafts[draft_key(to)]
     local lines = { 'PLAN.md · saved file', same and result.label or 'Not reviewed for this assignment' }
+    if mobile then
+      lines[#lines+1] = same and result.decision and 'Local decision · Actions to change'
+        or 'A decision does not send a message.'
+      if draft then lines[#lines+1] = 'Return to Agent to finish the existing draft.' end
+    end
     if same and result.feedback then
       for _, line in ipairs(vim.split(result.feedback, '\n', { plain = true })) do lines[#lines+1] = text(line) end
     end
     lines[#lines+1] = ''
     for _, line in ipairs(plan.lines) do lines[#lines+1] = text(line) end
     local actions = { { id = 'refresh', label = 'Refresh', run = function() show_plan(to, saved) end } }
-    if p.browser and not (result and result.busy) then
-      actions[#actions+1] = { id = 'gate', label = 'Review plan', priority = 30, run = function()
+    if mobile and not (result and result.busy) and not (draft and draft.plan) then
+      local function decide(approve)
+        local revision, epoch = s.revision, s.epoch
+        local function record(feedback)
+          if not focused(s) or api.nvim_get_current_win() ~= s.win or not workspace()
+            or s.revision ~= revision or s.epoch ~= epoch or p.plans[root] ~= result then return end
+          local latest = plans.read(root)
+          if not latest or latest.digest ~= plan.digest then vim.notify('Plan changed · refresh before deciding'); return end
+          if not approve and (not feedback or not feedback:find('%S')) then return end
+          if #feedback > 15000 or feedback:find('%c') then vim.notify('Use one line up to 15000 bytes'); return end
+          local label = approve and 'Approved' or 'Changes requested'
+          p.plans[root] = { digest = plan.digest, to = to, label = label,
+            decision = approve and 'approve' or 'revise', feedback = feedback }
+          if p.on_event then pcall(p.on_event, root, 'Plan · ' .. label, 'done') end
+          show_plan(to, saved)
+        end
+        if approve then
+          host.touch_select({ 'Back', 'Approve' }, { prompt = 'Approve saved PLAN.md locally? Nothing will be sent.',
+            touch = true, confirm = 'Approve' }, function(_, index) if index == 2 then record('') end end)
+        else
+          host.touch_input({ prompt = 'What should change?', submit = 'Save', touch = true,
+            default = same and result.decision == 'revise' and result.feedback:gsub('%c', ' ') or '' }, record)
+        end
+      end
+      actions[#actions+1] = { id = 'approve', label = 'Approve', priority = 33,
+        menu_only = same and result.decision ~= nil, run = function() decide(true) end }
+      actions[#actions+1] = { id = 'revise', label = 'Request edits', priority = 32,
+        menu_only = same and result.decision ~= nil, run = function() decide(false) end }
+    end
+    if p.browser and not (result and result.busy) and not (draft and draft.plan) then
+      actions[#actions+1] = { id = 'gate', label = 'Review plan', priority = 30, menu_only = mobile, run = function()
         if not workspace() or (p.plans[root] or {}).busy then return end
         local pending = { busy = true, digest = plan.digest, to = to, label = 'Waiting for browser' }
         p.plans[root] = pending
@@ -350,7 +386,9 @@ local function open(p, origin, intent)
     if same and result.decision and to and s.messages and not p.drafts[draft_key(to)] then
       actions[#actions+1] = { id = 'decision', label = 'Preview message', priority = 35, run = function()
         local key = draft_key(to)
-        if p.drafts[key] or p.plans[root] ~= result then return end
+        if p.drafts[key] or p.plans[root] ~= result or not workspace() then return end
+        local latest = plans.read(root)
+        if not latest or latest.digest ~= plan.digest then vim.notify('Plan changed · review again'); return end
         local body = ('Verify PLAN.md SHA-256 %s before acting. If different, stop. '):format(plan.digest)
           .. (result.decision == 'approve' and 'Implement the approved plan.' or 'Revise the plan only. Do not implement yet.')
           .. ' ' .. result.feedback:gsub('%c', ' ')

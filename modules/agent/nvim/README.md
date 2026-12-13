@@ -83,8 +83,11 @@ row when a reply is needed, or **Review** after completion, when available.
 The status and session stay visible above the actions.
 
 Save a non-empty regular `PLAN.md` (up to 256 KiB) at the worktree root.
-**Plan** reads the saved file, not an unsaved editor buffer. With the
-`browser` selection, **Review plan** opens a temporary snapshot using
+**Plan** reads the saved file, not an unsaved editor buffer. On modular
+mobile **Approve** asks for confirmation. **Request edits** saves a one-line
+comment. Both recheck the saved content before recording a local decision.
+Use **Actions** to change it. With the `browser` selection, **Review plan**
+(under **Actions** on mobile) opens a temporary snapshot using
 `plannotator annotate --gate --json`. Browser routing respects existing
 preferences. Use **Refresh** after returning if the panel was inactive.
 Decisions stay in memory for that content and assignment. They do not
@@ -94,8 +97,8 @@ With an assigned recipient and messages enabled, **Preview message** prepares
 an implementation request on approval or a plan-only revision request for
 annotations. The one-line preview includes the file digest and any feedback.
 **Send** rechecks the saved plan. Finish an existing message first, or
-use **Discard preview** for an unsent plan decision. Disable `browser` to
-keep only the reader. Removing Agent leaves the project's plan file intact.
+use **Discard preview** for an unsent plan decision. Disabling `browser`
+keeps mobile decisions available. Removing Agent leaves the project's plan file intact.
 
 ## Offline verification
 

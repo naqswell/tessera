@@ -111,7 +111,7 @@ local panel_titles = { files = 'Files', terminal = 'Terminal', working = 'Workin
 function M.panel_title(state)
   local page = changes_page.active(state)
   if page and page.index then
-    return ('%d/%d %s'):format(page.index, #page.files, vim.fs.basename(page.files[page.index].name))
+    return ('%d/%d %s'):format(page.positions[page.index], #page.visible, vim.fs.basename(page.files[page.index].name))
   end
   if state.start and state.kind == 'editor' then return 'Project' end
   return state.kind == 'compare' and state.compare_title or panel_titles[state.kind]

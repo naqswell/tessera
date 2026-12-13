@@ -81,6 +81,9 @@ Wrapped panel text keeps its indentation; Files preserves tree indentation
 when a status badge appears.
 In Jira, use **Comments** to read the discussion and **Actions** for
 secondary commands. In Agent, **Reply** sits beneath the message.
+**Agent → Plan** supports local approval and edit requests without a browser.
+In Changes, the file counter follows the filtered list. On the last file,
+**List** returns to the overview without changing review marks.
 Use **More tools** for file search, Git and other utilities. In Task,
 **More tools** expands commit, publication and Rex controls. Tap the rows
 directly in Task and Agent. The bottom bar appears in files at 34 or
@@ -206,12 +209,13 @@ record. Local notifications remain available without Rex.
 
 ## GitHub publication
 
-On a mobile project screen with at least 30 columns, **Publish** sits next
-to **Git**. **Branch status** also works offline without GitHub or `gh`.
+On the modular mobile project screen open **More tools → Publish** or
+**Git → Publish**. **Branch status** also works offline without GitHub or `gh`.
 It compares HEAD with the local upstream reference, which can differ from
 the publication target. Refresh rereads local Git state without fetching.
 
-**Prepare commit → Message** suggests an editable subject from the staged
+**Publish → Prepare commit** starts with file selection. Stage files to see
+the message row and Preview. **Message** suggests an editable subject from the staged
 file or count. Commit remains local. In the Git or Changes menu choose
 **Publish** with a named branch and a single GitHub.com `origin` push URL
 (HTTPS or SSH). **Push** previews the branch, commit and recent history

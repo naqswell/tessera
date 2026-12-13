@@ -5,6 +5,8 @@ replies and opening changes in Neovim. See the [plugin setup and
 configuration examples](nvim/README.md).
 
 With a saved `PLAN.md` at the worktree root, open **Agent → Plan**.
+On modular mobile use **Approve** or **Request edits** for an in-memory
+decision without a browser. Neither action sends anything.
 The modular `agent,browser` selection adds Plannotator approval and
 annotation. Use **Preview message** to inspect a decision before sending.
 

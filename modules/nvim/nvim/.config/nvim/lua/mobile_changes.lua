@@ -62,14 +62,17 @@ end
 
 local function summary(page)
   local lines, display, plus, minus = { '' }, {}, 0, 0
+  local digits = #tostring(#page.files)
+  local file_label = ' %' .. digits .. 'd  %s'
   page.visible, page.positions = {}, {}
   for i, file in ipairs(page.files) do
     if page.filter == nil or page.filter == file.marked then
       page.visible[#page.visible + 1] = i
       page.positions[i] = #page.visible
       plus, minus = plus + file.plus, minus + file.minus
-      lines[#lines + 1] = (' %d  %s'):format(i, vim.fn.strtrans(file.name))
-      lines[#lines + 1] = file.binary and '    Binary' or ('    +%d  −%d'):format(file.plus, file.minus)
+      lines[#lines + 1] = file_label:format(#page.visible, vim.fn.strtrans(file.name))
+      lines[#lines + 1] = string.rep(' ', digits + 3)
+        .. (file.binary and 'Binary' or ('+%d  −%d'):format(file.plus, file.minus))
       for row = file.first, file.last do display[row] = #lines end
     end
   end
@@ -449,12 +452,19 @@ function M.controls(state, add, width)
     else require('layout_ui').touch_feedback(delta == 1 and 'Last file' or 'First file') end
   end
   if #changes > 0 then
-    add('prev_change', width >= 60 and '↑ Change' or '↑', function() jump(-1) end)
-    add('next_change', width >= 60 and '↓ Change' or '↓', function() jump(1) end)
+    local named = vim.g.tessera_task_navigation == true and width >= 46
+    add('prev_change', width >= 60 and '↑ Change' or named and '↑ Edit' or '↑', function() jump(-1) end)
+    add('next_change', width >= 60 and '↓ Change' or named and '↓ Edit' or '↓', function() jump(1) end)
   end
   if not page then return end
   add('prev_file', width >= 30 and '‹ File' or '‹', function() step(-1) end)
-  add('next_file', width >= 30 and 'File ›' or '›', function() step(1) end)
+  if vim.g.tessera_task_navigation == true and page.positions[index] == #page.visible then
+    add('file_list', 'List', function()
+      if M.active(state) == page and page.index == index then M.select(state) end
+    end)
+  else
+    add('next_file', width >= 30 and 'File ›' or '›', function() step(1) end)
+  end
   return true
 end
 

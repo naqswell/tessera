@@ -223,12 +223,17 @@ function M.open(host, repository)
       end)
     end, current)
   end
-  host.actions({
-    { label = 'Branch status', description = 'Local branch and tracking counts', action = branch_status },
-    { label = 'Push…', description = 'Preview committed changes', action = function() start('push') end },
-    { label = 'Create PR…', description = 'Into the default branch', action = function() start('pr') end },
-    { label = 'CI status', description = 'GitHub Actions for HEAD', action = function() start('ci') end },
-  }, 'Publish', host.menu, false, nil, nil, { escape = function() end, valid = function()
+  local entries = {
+    { label = 'Branch status', description = 'Compare local and tracked branches', action = branch_status },
+    { label = 'Push…', description = 'Preview commits for origin', action = function() start('push') end },
+    { label = 'Create PR…', description = 'Propose the pushed branch for merge', action = function() start('pr') end },
+    { label = 'CI status', description = 'Check GitHub runs for this commit', action = function() start('ci') end },
+  }
+  if vim.g.tessera_task_navigation == true and host.prepare_commit then
+    table.insert(entries, 2, { label = 'Prepare commit', description = 'Choose files and preview locally',
+      action = function() if current() then host.prepare_commit(root) end end })
+  end
+  host.actions(entries, 'Publish', host.menu, false, nil, nil, { escape = function() end, valid = function()
     return api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == api.nvim_get_current_tabpage()
       and api.nvim_win_get_buf(win) == buf
   end })

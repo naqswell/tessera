@@ -185,6 +185,7 @@ function M.open(host, root, on_changed)
   end
   render = function(notice, view)
     local lines, actions = {}, {}
+    local mobile = vim.g.tessera_task_navigation == true and host.native_panel_mobile and host.native_panel_mobile()
     lines[1] = ' ' .. (notice or (text(vim.fs.basename(root)) .. ' · ' .. text(state.branch)))
     lines[#lines+1] = (' %d staged · %d unstaged'):format(#state.staged, #state.working)
     if state.blocked then
@@ -204,8 +205,17 @@ function M.open(host, root, on_changed)
       lines[#lines+1] = '   Tap again to deselect'
     else
       if #state.staged > 0 then actions[#actions+1] = action('preview', 'Preview', 40, preview) end
-      row(action('message', 'Message', 30, function() compose(false) end),
-        ' › Message', '   ' .. text(messages[key()] or 'Add a commit message'))
+      if mobile and #state.staged == 0 then
+        if #state.working > 0 then lines[#lines+1] = ' Select files below, then tap Stage.' end
+        local message = action('message', 'Message', 30, function() compose(false) end)
+        message.menu_only = true
+        actions[#actions+1] = message
+      else
+        local message = action('message', 'Message', 30, function() compose(false) end)
+        message.row_only = mobile
+        row(message, ' › Message', '   ' .. text(messages[key()] or 'Add a commit message'))
+        if mobile then lines[#lines+1] = ' Preview checks the staged patch.' end
+      end
       actions[#actions+1] = action('refresh', 'Refresh', #state.staged > 0 and 35 or 10, reload)
     end
     local files = {}

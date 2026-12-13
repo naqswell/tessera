@@ -141,16 +141,19 @@ a file named `editor`, use `tessera -- editor`.
 
 For the combined workflow use `./install.sh --modules nvim,agent,review,jira,browser,rex`.
 Ask the assigned agent to save a proposal in `PLAN.md` at the worktree root.
-Open **Agent → Plan → Review plan**. Approval and annotations are local
+In **Agent → Plan** on mobile, tap **Approve** or **Request edits**.
+**Actions → Review plan** opens the browser when installed. Decisions are local
 until you choose **Preview message → Send** (requires `messages = true`).
 This file workflow is separate from a harness's native `submit_plan`.
 See [Agent](modules/agent/nvim) for status and assignment requirements.
 
 Open **Review → Turn history** to compare completed iterations, then
 **Check fixes → Remaining → Code** to inspect outstanding feedback.
-On mobile, **Project → More tools → Publish → Branch status** shows the locally tracked
+In Changes, **↑ Edit** and **↓ Edit** move through edits; **List** returns
+to the file list at the end of the review. On mobile, **Project → More tools → Publish → Branch status** shows the locally tracked
 branch and ahead/behind counts without fetching. Use **Prepare commit** for
-a local commit. **Git → Publish** offers separate
+a local commit. The modular **Publish** menu groups **Prepare commit**, **Push**,
+**Create PR** and **CI status** in order. **Git → Publish** offers separate
 push and pull request previews and GitHub Actions status for HEAD.
 Tap a CI run to see its jobs and failed steps, then **Refresh** to
 check the same attempt again.
