@@ -55,12 +55,23 @@ assert(git(root .. '-DEMO-4', 'branch', '--show-current') == 'bugfix/DEMO-4-fix-
 run('DEMO-5', accept, 'Created', { type = 'Story', summary = 'Add: payment / API!' })
 assert(git(root .. '-DEMO-5', 'branch', '--show-current') == 'feature/DEMO-5-add-payment-api')
 run('DEMO-6', accept, 'Configure branch type', { type = 'Unknown', summary = 'New task' })
+local prompts = 0
 host.touch_input = function(opts, cb)
-  assert(opts.default == '')
+  prompts = prompts + 1
+  if prompts == 1 then
+    assert(opts.default == '')
+    return cb('Fix корзина')
+  end
+  assert(prompts == 2 and opts.default == 'Fix корзина')
+  assert(not vim.uv.fs_stat(root .. '-DEMO-7'))
   cb('Handle empty cart')
 end
-run('DEMO-7', accept, 'Created', { type = 'Bug', summary = 'Пустая корзина' })
+run('DEMO-7', accept, 'Created', { type = 'Bug', summary = 'Пустая корзина в SDK' })
+assert(prompts == 2)
 assert(git(root .. '-DEMO-7', 'branch', '--show-current') == 'bugfix/DEMO-7-handle-empty-cart')
+assert(not pcall(dofile('lua/task_start.lua').configure, host, {
+  [root] = { base = 'develop', branch = 'ошибка/{key}' },
+}))
 assert(git(root, 'branch', '--show-current') == 'other')
 assert(git(root, 'status', '--short') == '?? dirty')
 vim.fn.delete(base, 'rf')

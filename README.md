@@ -81,8 +81,9 @@ task_rules = {
 For bug `PAY-1661` with the mapped summary, **Create** checks out
 `bugfix/PAY-1661-fix-zero-quantity` in the sibling
 `platsdk-PAY-1661` at the displayed local `develop` commit. No fetch or
-agent assignment. ASCII titles supply the topic automatically; unmapped
-non-ASCII titles prompt for English. Remove the rule to hide the action; existing worktrees
+agent assignment. Use English topics only. **Start task** enforces ASCII
+branch names. Russian or mixed-language titles need an English mapping or
+manual English input; there is no transliteration. Remove the rule to hide the action; existing worktrees
 remain. See [project rules](modules/nvim/README.md#project-task-rules).
 
 ## From plan to publication

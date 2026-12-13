@@ -1,6 +1,7 @@
 -- Project policy is supplied by the user's bundle config, never by a checkout.
 local M, api, uv = {}, vim.api, vim.uv
 local busy = {}
+local branch_pattern = '^[A-Za-z0-9_][A-Za-z0-9_./-]*$'
 
 local function expand(template, key, kind, topic)
   assert(type(template) == 'string' and template:find('{key}', 1, true),
@@ -77,15 +78,19 @@ local function create(host, root, rule, key, current, origin, issue)
       end
       topic = slug(suggestion or issue.summary)
       if not topic or rule.edit_topic then
-        host.touch_input({ prompt = key .. ' · English topic', default = topic or '',
-          touch = true, submit = 'Preview' }, vim.schedule_wrap(resume))
-        local value = coroutine.yield()
-        if not value or not current() then return end
-        topic = slug(value)
-        if not topic then error('Enter a short English topic using ASCII letters', 0) end
+        local value, prompt = topic or '', key .. ' · English topic'
+        repeat
+          host.touch_input({ prompt = prompt, default = value,
+            touch = true, submit = 'Preview' }, vim.schedule_wrap(resume))
+          value = coroutine.yield()
+          if not value or not current() then return end
+          topic = slug(value)
+          prompt = 'English only · use A-Z'
+        until topic
       end
     end
     branch = expand(rule.branch, key, kind, topic)
+    if not branch:match(branch_pattern) then error('Use an ASCII branch name with an English topic', 0) end
     local sha = inspect()
     if not current() or vim.o.columns < 16 then return end
     host.touch_select({ 'Back', 'Create' }, { touch = true, confirm = 'Create',
@@ -126,7 +131,7 @@ function M.configure(host, rules)
       and parent ~= root and not vim.startswith(parent, root .. '/'), 'Invalid task project or parent')
     local branch, folder = rule.branch or '{key}', rule.folder or (vim.fs.basename(root) .. '-{key}')
     assert(type(rule.base) == 'string' and rule.base:match('^[%w_][%w_./-]*$')
-      and not rule.base:find('%.%.') and expand(branch, 'A-1'):match('^[%w_][%w_./-]*$')
+      and not rule.base:find('%.%.') and expand(branch, 'A-1'):match(branch_pattern)
       and not folder:find('{type}', 1, true) and not folder:find('{topic}', 1, true)
       and expand(folder, 'A-1'):match('^[%w_][%w_.-]*$'), 'Invalid task rule for ' .. root)
     projects[root] = { parent = parent, base = rule.base, branch = branch, folder = folder,

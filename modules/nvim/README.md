@@ -37,7 +37,10 @@ The function receives `key`, `type` and `summary` after an exact lookup
 miss. Return a short English phrase or nil to use the summary. Keep the
 function fast and local. Tessera joins up to eight ASCII words with hyphens
 (60 characters max) and lowercases them. Non-ASCII or unusable suggestions
-ask for English input. There is no automatic translation service. Set
+ask for English input. A mixed title such as `Пустая корзина в SDK` is
+never shortened to just `sdk` or transliterated. An invalid manual topic
+stays editable. The entire branch must be ASCII, including custom prefixes.
+There is no automatic translation service. Set
 `edit_topic = true` to edit every suggestion before preview.
 
 **Start task** shows the exact local commit, branch and path. **Back**
