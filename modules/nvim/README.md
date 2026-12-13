@@ -79,6 +79,8 @@ shorter screens paired actions share equal widths when the labels fit.
 Menu icons, checkmarks and focus indicators have a dedicated gutter.
 Wrapped panel text keeps its indentation; Files preserves tree indentation
 when a status badge appears.
+In Jira, use **Comments** to read the discussion and **Actions** for
+secondary commands. In Agent, **Reply** sits beneath the message.
 Use **More tools** for file search, Git and other utilities. In Task,
 **More tools** expands commit, publication and Rex controls. Tap the rows
 directly in Task and Agent. The bottom bar appears in files at 34 or

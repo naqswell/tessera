@@ -24,7 +24,8 @@ sh modules/agent/examples/mobile.sh
 Open **Jira → DEMO-1**, return to **Project**, then open **Task** (Task workspace)
 to inspect the selected issue, working changes and Review counts. Tap **Agent** to
 see the issue and a synthetic waiting session. Open **Last reply** and
-try **Reply → Preview**. The demo runtime has no Send operation. In **Changes**, tap
+try **Reply → Preview** below the message. Short replies also appear inline.
+The demo runtime has no Send operation. In **Changes**, tap
 the filename with **▾**, choose an edit and tap **[+]** to draft a note.
 Open **Review → Drafts** to inspect it. This example uses a temporary Git
 repository and synthetic Jira data; it does not configure a delivery

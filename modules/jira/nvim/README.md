@@ -100,6 +100,15 @@ For explicit offline use, configure a profile with
 
 ## Read and prepare
 
+The modular mobile reader shows the source, issue and description first.
+**Actions → Details** reveals dates, project and query. **Comments** reads
+the full discussion in memory through the configured context operation.
+**Refresh** there reloads comments; **Back** cancels a pending load and
+restores the issue position. For the offline fixture, open **DEMO-1 →
+Comments → Back**. This does not create a snapshot, draft or submission.
+Use **Actions → Prepare** to save a fresh context. A configured **Start task**
+takes precedence over **To agent** on the toolbar; both remain in Actions.
+
 `:Jira` opens one dedicated tab with a named **Jira** native scratch buffer.
 A compact project title and full source label remain visible. The issue list
 uses separated cards with highlighted keys, status/type, complete wrapped titles

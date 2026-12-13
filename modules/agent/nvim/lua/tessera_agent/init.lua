@@ -220,7 +220,7 @@ local function open(p, origin, intent)
         elseif (a.id == 'message' and status_key == 'Waiting') or (a.id == 'assign' and status_key == 'None')
           or (a.id == 'review' and status_key == 'Done') then role = 'Active' end
         highlight(a.first_row, role)
-        if a.last_row > a.first_row then highlight(a.last_row, 'Muted') end
+        for line = a.first_row + 1, a.last_row do highlight(line, 'Muted') end
       end
     end
     if view then vim.fn.winrestview(view) else api.nvim_win_set_cursor(s.win, { 1, 0 }) end
@@ -375,6 +375,7 @@ local function open(p, origin, intent)
     end
     p.summary = { root = root, status = status, short = short }
     local width = api.nvim_win_get_width(s.win)
+    local simple = vim.g.tessera_task_navigation == true and host.native_panel_mobile and host.native_panel_mobile()
     local lines = { ' ↻ ' .. status .. (to and ' · ' .. text(to.host) or ''),
       '   ' .. (to and text(to.session) or text(vim.fs.basename(root))) }
     if notice then table.insert(lines, 1, notice) end
@@ -390,24 +391,56 @@ local function open(p, origin, intent)
     for i = 1, #snapshot do modules[snapshot[i].id] = true end
     local has_reply = type(message) == 'string' and message:find('%S')
     local reply_label = earlier and 'Earlier reply' or 'Last reply'
+    local function message_action()
+      local d = p.drafts[draft_key(to)]
+      local label = d and d.sent and 'Request' or status == 'Waiting for reply' and 'Reply' or 'Message'
+      local hint = d and (d.busy and 'Sending…' or d.sent and 'Check before retry' or 'Resume draft')
+        or (p.runtime.send and 'Preview before sending' or 'Demo · preview only')
+      return label, hint
+    end
     local function reader(saved, position)
       vim.wo[s.win].linebreak = true
       local body = { reply_label, text(to.host) .. ' · ' .. text(to.session), '' }
       for _, line in ipairs(vim.split(message, '\n', { plain = true })) do body[#body+1] = text(line) end
       local buttons = {}
       if s.messages then
-        buttons[1] = { id = 'message', label = status == 'Waiting for reply' and 'Reply' or 'Message',
+        local label, hint = message_action()
+        buttons[1] = { id = 'message', label = label,
           run = function()
             local resume = vim.fn.winsaveview()
             compose(to, function() reader(saved, resume) end)
           end }
+        if simple then
+          body[#body+1] = ''
+          buttons[1].first_row, buttons[1].last_row = #body+1, #body+2
+          body[#body+1] = ' › ' .. label
+          body[#body+1] = '   ' .. hint
+        end
       end
       paint(body, buttons, function() dashboard(notice, saved) end, position)
     end
     if has_reply then
       local first_line = message:match('%S[^\r\n]*') or message
-      row('reply', reply_label, teaser(first_line, width-3), short == 'Waiting' and 24 or 8,
+      local inline
+      if simple and not earlier and #message <= 1024 then
+        local parts, cells = {}, 0
+        for _, line in ipairs(vim.split(message, '\n', { plain = true })) do
+          local value = text(line)
+          cells = cells + math.max(1, math.ceil(vim.fn.strdisplaywidth(value) / math.max(1, width-4)))
+          if cells > 6 then break end
+          parts[#parts+1] = value
+        end
+        if cells <= 6 then inline = parts end
+      end
+      if simple then lines[#lines+1] = '' end
+      row('reply', simple and not inline and reply_label .. ' · Read full' or reply_label,
+        inline and inline[1] or teaser(first_line, width-3), short == 'Waiting' and 24 or 8,
         function() reader(vim.fn.winsaveview()) end)
+      if inline then
+        for i = 2, #inline do lines[#lines+1] = '   ' .. inline[i] end
+        actions[#actions].last_row = #lines
+      end
+      if simple then lines[#lines+1] = '' end
     end
     if to and s.messages then
       local key = draft_key(to)
@@ -417,12 +450,11 @@ local function open(p, origin, intent)
         pending.sent = true
         p.drafts[key] = pending
       end
-      local d = p.drafts[key]
-      local label = d and d.sent and 'Request' or status == 'Waiting for reply' and 'Reply' or 'Message'
-      row('message', label, d and (d.busy and 'Sending…'
-        or d.sent and 'Check before retry' or 'Resume draft')
-        or (p.runtime.send and 'Preview before sending' or 'Demo · preview only'), 30, function() compose(to) end)
+      local label, hint = message_action()
+      row('message', label, hint, 30, function() compose(to) end)
     end
+    if simple and has_reply then lines[#lines+1] = '' end
+    local change_agent
     if s.data and p.choose_agent and type(data.pending_message) ~= 'table' then
       local function choose()
         local revision, epoch = s.revision, s.epoch
@@ -431,7 +463,8 @@ local function open(p, origin, intent)
         end
         p.choose_agent(root, valid, function(ok) if ok and valid() then refresh() end end)
       end
-      if to then
+      if to and simple then change_agent = choose
+      elseif to then
         row('assign', 'Change agent', 'Choose another session', 2, choose)
       else row('assign', 'Choose agent', 'Connected sessions', 30, choose) end
     end
@@ -487,7 +520,9 @@ local function open(p, origin, intent)
         turn and turn.status == 'completed' and 28 or 15, function() jump('review:hub') end)
     end
     if p.terminal then row('terminal', 'Terminal', 'Workspace shell', 4, function() jump('terminal') end) end
+    if change_agent then row('assign', 'Change agent', 'Choose another session', 2, change_agent) end
     if to and not has_reply then lines[#lines+1] = '   No reply captured' end
+    if simple then vim.wo[s.win].linebreak = true end
     paint(lines, actions, nil, view, short)
     s.refit = function()
       if api.nvim_win_get_width(s.win) ~= width then

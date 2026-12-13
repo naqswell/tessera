@@ -43,6 +43,11 @@ opens the explicit assignment picker for the current worktree. It is
 unavailable while a message is pending. **Discard** on an unsent message
 preview asks before removing the local text.
 
+On mobile the dashboard shows short current messages inline. Tap **Read full**
+for a longer or earlier reply. **Reply** or **Message** below the text starts
+a preview or resumes the existing draft for that session. **Change agent**
+is at the end of the list when available.
+
 **Message → Preview → Send** submits a single line to the explicit
 assignment. Back from preview retains the draft in memory per worktree,
 host and session until teardown. A message never implicitly includes the

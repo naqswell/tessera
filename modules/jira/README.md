@@ -14,6 +14,8 @@ In the modular editor, [project task rules](../../README.md#project-task-rules)
 optionally add **Start task** to an issue. The host can name the branch
 using the displayed issue's type, key and summary. Git creation belongs to the host.
 The standalone reader and access executable need no Git configuration.
+In the mobile bundle, open **Comments** to read the discussion without
+saving it. **Back** returns to the issue; **Prepare** saves a separate snapshot.
 
 Use Rust with Cargo, Git and Neovim 0.11+ on macOS. From an empty directory:
 

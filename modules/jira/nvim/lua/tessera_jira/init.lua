@@ -48,7 +48,7 @@ local function close(s)
   end
 end
 
-local render, search, issue, prepare, back, request
+local render, search, issue, prepare, back, request, read_comments
 local function prompt(s, options, callback)
   s.inputs = (s.inputs or 0) + 1
   local answered = false
@@ -95,12 +95,14 @@ render = function(s)
     return
   end
   local controls = {}
+  s.simple = vim.g.tessera_task_navigation == true
+    and require("tessera_jira.toolbar").mode(s.win, vim.api.nvim_win_get_width(s.win)) == "mobile"
   s.handlers = {}
   s.revision = (s.revision or 0) + 1
   local revision = s.revision
   local priorities = { search = 100, prepare = 90, send = 120, retry = 120, prepare_send = 120 }
   priorities.to_agent, priorities.resume, priorities.edit = 115, 116, 110
-  priorities.start_task = 121
+  priorities.start_task, priorities.comments = 121, 114
   if s.profile.project_handoff and s.mode ~= "submission" then priorities.status = 119 end
   -- A paginated list also has a retained destination. Only committed
   -- history counts: a pending or failed Next does not create a page.
@@ -116,18 +118,29 @@ render = function(s)
     return priorities[id] or 50
   end
   local ids = { Search = "search", Refresh = "refresh", Next = "next", Back = "back",
-    ["Start task"] = "start_task",
+    ["Start task"] = "start_task", Comments = "comments",
     Prepare = "prepare", Close = "close", Draft = "draft", Details = "details",
     ["Prepare send"] = "prepare_send", Send = "send", Retry = "retry", Status = "status",
     ["To agent"] = "to_agent", Resume = "resume", Edit = "edit", ["Working..."] = "working" }
   local function button(label, fn, enabled, hint)
     local id = assert(ids[label], "Action needs a stable ID")
+    if s.comments_view and id ~= "refresh" and id ~= "back" and id ~= "close" and id ~= "details" then return end
     local readonly = id == "close" or id == "back" or (s.kit and id == "details")
-    local busy = s.kit and s.loading and s.pending_action == id or false
+    local busy = s.kit and s.loading and (s.comments_view and "refresh" or s.pending_action) == id or false
+    local menu_only = false
+    if s.simple and s.mode == "issue" then
+      local main = s.comments_view and "refresh" or s.start_task and "start_task"
+        or s.profile.project_handoff and "to_agent" or "prepare"
+      menu_only = id ~= main and id ~= "comments" and id ~= "back" and id ~= "close"
+    elseif s.simple and s.mode == "list" then
+      menu_only = id ~= "search" and id ~= "back" and id ~= "close"
+        and not (id == "next" and enabled ~= false)
+    end
     enabled = enabled ~= false and not busy and (readonly or (not s.reader_fault and dependency.cached() ~= nil))
     s.handlers[id] = fn
     controls[#controls + 1] = { id = id, label = busy and ("Loading " .. label) or label, enabled = enabled,
-      busy = busy, unavailable_reason = not enabled and (busy and "Operation in progress" or "Action unavailable") or nil,
+      busy = busy, menu_only = menu_only,
+      unavailable_reason = not enabled and (busy and "Operation in progress" or "Action unavailable") or nil,
       priority = priority(id), primary = id == "start_task" or (id == "back" and can_back)
         or (s.profile.project_handoff == true and (id == "prepare_send" or id == "send" or id == "retry"
           or (id == "status" and s.mode ~= "submission") or id == "to_agent" or id == "resume" or id == "edit"))
@@ -144,7 +157,7 @@ render = function(s)
     end)
   end)
   button("Refresh", function()
-    s.reader:accept({ kind = "refresh" })
+    if s.comments_view then read_comments(s) else s.reader:accept({ kind = "refresh" }) end
   end)
   button("Next", function()
     s.reader:accept({ kind = "next" })
@@ -152,13 +165,16 @@ render = function(s)
   button("Back", function() back(s) end)
   button("Prepare", function() prepare(s) end)
   button("Close", function() close(s) end)
+  if s.simple and s.mode == "issue" and s.detail and s.detail.key == s.selected then
+    button("Comments", function() read_comments(s) end, not s.loading)
+  end
   if s.start_task and s.mode == "issue" and s.detail and s.detail.key == s.selected then
     button("Start task", function()
       -- Keyboard geometry repaints the panel without replacing the issue.
       local epoch, key, generation, detail = s.handoff_epoch, s.selected, s.generation, s.detail
       local function current()
         return active == s and valid(s) and s.generation == generation and not s.loading
-          and s.mode == "issue" and s.detail == detail and not s.reader_fault
+          and s.mode == "issue" and not s.comments_view and s.detail == detail and not s.reader_fault
           and not s.transferring and s.handoff_epoch == epoch and s.selected == key
           and vim.api.nvim_get_current_tabpage() == s.tab
       end
@@ -223,6 +239,7 @@ render = function(s)
   if s.kit then
     local kind, label
     if s.reader_fault then kind, label = "error", "Reader unavailable — Details"
+    elseif s.loading and s.comments_view then kind, label = "busy", "Reading comments"
     elseif s.loading then
       kind = "busy"
       label = ({ search = "Loading issues", issue = "Loading issue", context = "Preparing context",
@@ -260,6 +277,32 @@ issue = function(s, key)
   return s.reader:accept({ kind = "issue", key = key })
 end
 
+local function context(s, key, done)
+  request(s, "context", { key = key }, function(data, raw_response)
+    assert(type(data.issue) == "table" and data.issue.key == key, "Context response identity mismatch")
+    assert(type(data.comments) == "table" and vim.islist(data.comments), "Invalid comments")
+    assert(type(data.coverage) == "table" and data.coverage.issue == true
+      and data.coverage.comments == "complete"
+      and type(data.coverage.started_at) == "number"
+      and type(data.coverage.finished_at) == "number", "Context coverage is incomplete")
+    for _, comment in ipairs(data.comments) do
+      assert(type(comment) == "table", "Invalid comment")
+    end
+    done(data, raw_response)
+  end)
+end
+
+read_comments = function(s)
+  if s.loading or s.mode ~= "issue" or not s.detail or s.detail.key ~= s.selected then return end
+  local view = s.comments_view or { origin = vim.api.nvim_win_call(s.win, vim.fn.winsaveview),
+    detail = s.detail, details = s.details }
+  s.comments_view, s.details = view, false
+  context(s, s.selected, function(data)
+    assert(s.comments_view == view and s.detail == view.detail, "Issue changed")
+    view.comments, s.status = data.comments, "Ready"
+  end)
+end
+
 prepare = function(s, handoff)
   local epoch = s.handoff_epoch
   local origin_view = handoff and vim.api.nvim_win_call(s.win, vim.fn.winsaveview)
@@ -274,16 +317,7 @@ prepare = function(s, handoff)
   if s.mode == "list" then
     remember_list(s, key)
   end
-  request(s, "context", { key = key }, function(data, raw_response)
-    assert(type(data.issue) == "table" and data.issue.key == key, "Context response identity mismatch")
-    assert(type(data.comments) == "table" and vim.islist(data.comments), "Invalid comments")
-    assert(type(data.coverage) == "table" and data.coverage.issue == true
-      and data.coverage.comments == "complete"
-      and type(data.coverage.started_at) == "number"
-      and type(data.coverage.finished_at) == "number", "Context coverage is incomplete")
-    for _, comment in ipairs(data.comments) do
-      assert(type(comment) == "table", "Invalid comment")
-    end
+  context(s, key, function(data, raw_response)
     local path = require("tessera_jira.snapshot").save(data, {
       source_id = s.profile.source_id,
       project_root = s.root,
@@ -310,7 +344,13 @@ prepare = function(s, handoff)
 end
 
 back = function(s)
-  if s.mode == "submission" then
+  if s.comments_view then
+    local view = s.comments_view
+    cancel(s)
+    s.comments_view, s.details = nil, view.details
+    s.reader:accept({ kind = "overlay", mode = "issue", selected = s.selected, status = "Ready" })
+    if valid(s) then vim.api.nvim_win_call(s.win, function() vim.fn.winrestview(view.origin) end) end
+  elseif s.mode == "submission" then
     cancel(s)
     delivery.back(s)
     s.reader:accept({ kind = "overlay", mode = s.mode, selected = s.selected, status = s.status })

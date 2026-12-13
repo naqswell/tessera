@@ -229,4 +229,34 @@ for _ = 1, 8 do
   eq(#vim.api.nvim_list_tabpages(), tabs)
   eq(#vim.api.nvim_get_autocmds({ event = "WinResized" }), listeners)
 end
+-- Comments are a transient view. Leaving during refresh must not replace
+-- the retained issue, move its cursor or create a local snapshot.
+vim.g.tessera_task_navigation = true
+vim.env.NVIM_UI = "mobile"
+vim.cmd("Jira")
+answer({ issues = { first }, start_at = 0, total = 1 })
+vim.api.nvim_win_set_cursor(0, { locate("DEMO-1"), 2 })
+key("<CR>")
+answer({ issue = first })
+assert(not contents():find("Created:", 1, true))
+local anchor = locate("First paragraph")
+vim.api.nvim_win_set_cursor(0, { anchor, 3 })
+local function snapshots()
+  return vim.fn.glob(vim.fn.stdpath("state") .. "/tessera/jira/contexts/**/*", false, true)
+end
+local before = snapshots()
+control("Comments")
+eq(calls[#calls].request.operation, "context")
+local context = { issue = first, comments = { { body = "Read only comment" } },
+  coverage = { issue = true, comments = "complete", started_at = 1, finished_at = 2 } }
+answer(context)
+assert(contents():find("Read only comment", 1, true))
+key("r")
+key("b")
+assert(calls[#calls].killed)
+answer(context)
+eq(vim.api.nvim_win_get_cursor(0), { anchor, 3 })
+assert(not contents():find("Read only comment", 1, true))
+eq(snapshots(), before)
+key("q")
 return true

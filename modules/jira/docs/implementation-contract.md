@@ -137,6 +137,11 @@ Only a loaded matching issue exposes **Start task**. The host checks
 tab, window and buffer IDs. Git policy, preview and creation belong to the
 host. A new checkout inherits neither the panel binding nor an assignment.
 
+The mobile **Comments** view uses the same validated `context` request as
+Prepare, but only retains its comments while open. Refresh replaces them
+on success. Back cancels the outstanding generation and restores the
+original issue view. No saved snapshot or handoff is replaced.
+
 Requests are asynchronous. Superseded responses cannot overwrite current
 selection. Closing cancels pending work and late callbacks cannot reopen UI.
 Errors remain visible without deleting previously readable context.

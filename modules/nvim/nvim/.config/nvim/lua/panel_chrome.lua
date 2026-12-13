@@ -370,7 +370,7 @@ local function draw_native(r)
   -- Keep content height and put the leading action beside the title.
   if height == 1 and width >= 48 and layout.native_panel_mobile() then
     for _, action in ipairs(r.actions) do
-      if not action.row_only and action.key ~= 'action:back' and action.key ~= 'action:close' then
+      if not action.row_only and not action.menu_only and action.key ~= 'action:back' and action.key ~= 'action:close' then
         local size = math.max(8, vim.fn.strdisplaywidth(action.label) + 4)
         if size + 44 <= width then
           nav[#nav+1] = { id = action.key, label = action.label, width = size, enabled = action.enabled,
@@ -405,7 +405,7 @@ local function draw_native(r)
     local ordered, seen = {}, {}
     local function edge(action) return action.key == 'action:back' or action.key == 'action:close' end
     local function add_order(action)
-      if action and not action.row_only and not edge(action) and not seen[action.key] then
+      if action and not action.row_only and not action.menu_only and not edge(action) and not seen[action.key] then
         seen[action.key] = true; ordered[#ordered + 1] = action
       end
     end
@@ -785,7 +785,8 @@ function M.attach(spec, prepare)
         busy = item.busy == true, checked = item.checked, unavailable_reason = item.unavailable_reason
           or (item.busy and 'Operation in progress' or 'Action unavailable'),
         priority = type(item.priority) == 'number' and item.priority or 0, run = item.run, order = index,
-        primary = item.primary == true, row_only = item.row_only == true and item.first_row ~= nil }
+        primary = item.primary == true, row_only = item.row_only == true and item.first_row ~= nil,
+        menu_only = item.menu_only == true }
       actions[#actions + 1] = action
       by_id[action.key] = action
       if item.first_row ~= nil or item.last_row ~= nil then

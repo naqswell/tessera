@@ -276,7 +276,7 @@ local function standalone(spec)
     for _, action in ipairs(self.actions) do
       if action.id == "back" then
         if action.primary then back = action end
-      elseif action.id ~= "close" then ordered[#ordered + 1] = action end
+      elseif action.id ~= "close" and not action.menu_only then ordered[#ordered + 1] = action end
     end
     local corner = math.min(math.floor(width / 4), math.max(4, math.min(6, math.floor((width - 6) / 4))))
     local nav = { { id = "more", label = "≡", enabled = true, width = corner } }

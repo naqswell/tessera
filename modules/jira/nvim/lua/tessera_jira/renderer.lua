@@ -44,6 +44,8 @@ function M.draw(s, controls, integrations)
   local view = vim.api.nvim_win_call(s.win, vim.fn.winsaveview)
   local previous_lines = vim.api.nvim_buf_get_lines(s.buf, 0, -1, false)
   local previous_mode = s.rendered_mode
+  local screen = s.comments_view and "comments" or s.mode
+  local simple = s.simple and (s.mode == "list" or s.mode == "issue")
   local previous_key = s.rows and s.rows[cursor[1]]
   local function mark(row, first, last, group)
     if last > first then highlights[#highlights + 1] = { row, first, last, group } end
@@ -70,8 +72,10 @@ function M.draw(s, controls, integrations)
     add(M.text(fields.summary), "Heading")
     add("Status: " .. field_name(fields.status), "Status")
     if fields.issuetype then add("Type: " .. field_name(fields.issuetype), "Type") end
-    if fields.created then add("Created: " .. M.text(fields.created), "Muted") end
-    if fields.updated then add("Updated: " .. M.text(fields.updated), "Muted") end
+    if not simple or s.details then
+      if fields.created then add("Created: " .. M.text(fields.created), "Muted") end
+      if fields.updated then add("Updated: " .. M.text(fields.updated), "Muted") end
+    end
     add("")
     add("Description:", "Heading")
     body(fields.description)
@@ -89,11 +93,16 @@ function M.draw(s, controls, integrations)
       add("")
     end
   end
-  add("Jira · " .. M.text(vim.fs.basename(s.root)), "Title")
-  add("Source: " .. M.text(s.profile.source_id), "Source")
-  if not short then add("") end
+  if simple and not s.details then
+    add(M.text(vim.fs.basename(s.root)) .. " · " .. M.text(s.profile.source_id), "Source")
+  else
+    add("Jira · " .. M.text(vim.fs.basename(s.root)), "Title")
+    add("Source: " .. M.text(s.profile.source_id), "Source")
+    if not short then add("") end
+  end
   scope = "status"
-  if s.status and s.status ~= "Ready" and not (s.mode == "context" and s.status == "Saved locally — not sent") then
+  if s.status and s.status ~= "Ready" and not (simple and s.loading and s.kit)
+    and not (s.mode == "context" and s.status == "Saved locally — not sent") then
     add(s.status, s.status:match("^Error:") and "Error" or "Status")
     add("")
   end
@@ -109,15 +118,24 @@ function M.draw(s, controls, integrations)
     add("")
   end
   local body_start = #lines + 1
-  if s.mode == "list" then
+  if s.comments_view then
+    scope = "comments:" .. M.text(s.selected)
+    add(M.text(s.selected), "Key")
+    if s.comments_view.comments then
+      comments(s.comments_view)
+      if #s.comments_view.comments == 0 then add("No comments yet.", "Muted") end
+    elseif s.loading then add("Reading comments…", "Muted") end
+  elseif s.mode == "list" then
     scope = "list:header"
     if s.page then
       local count, start = #s.page.issues, s.page.start_at
       local range = count == 0 and "0 issues" or string.format("Issues %d–%d", start + 1, start + count)
       if type(s.page.total) == "number" then range = range .. " of " .. s.page.total end
-      add("Page " .. (#s.history + 1) .. " · " .. range, "Heading")
-      if type(s.page.next_start_at) == "number" then add("More results · Next", "Muted")
-      elseif not short then add("No next page", "Muted") end
+      add(simple and range or "Page " .. (#s.history + 1) .. " · " .. range, "Heading")
+      if not simple then
+        if type(s.page.next_start_at) == "number" then add("More results · Next", "Muted")
+        elseif not short then add("No next page", "Muted") end
+      end
       if not short then add("") end
       for _, entry in ipairs(s.page.issues) do
         scope = "card:" .. entry.key
@@ -193,13 +211,19 @@ function M.draw(s, controls, integrations)
   elseif s.detail then
     issue(s.detail)
     add("")
-    if s.profile.project_handoff then
-      add("To agent saves an instruction and all comments for this project. Nothing is sent.", "Muted")
+    if simple and not s.details then
+      add(s.start_task and "Start task previews a new branch and worktree."
+        or s.profile.project_handoff and "To agent prepares a local draft. Nothing is sent."
+        or "Prepare saves the issue and comments locally.", "Muted")
+    else
+      if s.profile.project_handoff then
+        add("To agent saves an instruction and all comments for this project. Nothing is sent.", "Muted")
+      end
+      add("Prepare saves complete issue/comment context locally.", "Muted")
     end
-    add("Prepare saves complete issue/comment context locally.", "Muted")
   end
   s.layout = (s.layout or 0) + 1
-  s.rendered_mode = s.mode
+  s.rendered_mode = screen
   s.rows, s.controls = rows, controls
   s.anchors = anchors
   vim.api.nvim_buf_clear_namespace(s.buf, ns, 0, -1)
@@ -228,7 +252,7 @@ function M.draw(s, controls, integrations)
   end
   local next_cursor = matching_line(cursor[1])
   local next_top = matching_line(view.topline)
-  if previous_mode ~= s.mode then
+  if previous_mode ~= screen then
     vim.api.nvim_win_set_cursor(s.win, { math.min(body_start, #lines), 0 })
   elseif next_cursor then
     view.lnum, view.col = next_cursor, math.min(cursor[2], #lines[next_cursor])

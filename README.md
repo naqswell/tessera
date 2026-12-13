@@ -64,6 +64,10 @@ No provider, credentials, hooks or session are set up automatically.
 
 ### Project task rules
 
+On mobile, open **Jira → issue → Comments** to read the discussion.
+**Back** restores the description at the same position. **Actions → Details**
+shows dates and configuration. **Prepare** separately saves a local snapshot.
+
 With `nvim` and `jira` installed, add this field to the table in `local.lua`
 alongside `jira`. Bind the same checkout in `jira.projects` and restart.
 
@@ -130,6 +134,8 @@ workspace terminals; assigning an Inbox recipient remains a separate step.
 In **Task → Agent**, tap **Last reply** to read the full response or
 **Switch task** to open another worktree's Agent panel. **Change agent**
 changes the current task's assignment through the session picker.
+Short replies appear inline. Use **Reply** below a message to compose and
+preview a response before sending.
 Outside a linked shell, `tessera editor` reports the missing link. To open
 a file named `editor`, use `tessera -- editor`.
 
