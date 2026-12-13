@@ -70,15 +70,19 @@ alongside `jira`. Bind the same checkout in `jira.projects` and restart.
 ```lua
 task_rules = {
   [vim.fn.expand('~/Projects/platsdk')] = {
-    base = 'develop', branch = 'feature/{key}', folder = 'platsdk-{key}',
+    base = 'develop', branch = '{type}/{key}-{topic}', folder = 'platsdk-{key}',
+    types = { Defect = 'bugfix' },
+    topics = { ['Нулевое количество'] = 'Fix zero quantity' },
   },
 },
 ```
 
 **Jira → issue → Start task** previews a new branch and a separate worktree.
-For `PAY-1661`, **Create** checks out `feature/PAY-1661` in the sibling
+For bug `PAY-1661` with the mapped summary, **Create** checks out
+`bugfix/PAY-1661-fix-zero-quantity` in the sibling
 `platsdk-PAY-1661` at the displayed local `develop` commit. No fetch or
-agent assignment. Remove the rule to hide the action; existing worktrees
+agent assignment. ASCII titles supply the topic automatically; unmapped
+non-ASCII titles prompt for English. Remove the rule to hide the action; existing worktrees
 remain. See [project rules](modules/nvim/README.md#project-task-rules).
 
 ## From plan to publication

@@ -19,6 +19,27 @@ use ASCII letters, digits, `_`, `-`, `.` and, for branches only, `/`.
 the default is the checkout's parent. For a second project use another entry,
 e.g. `[vim.fn.expand('~/Projects/app')] = { base = 'main', branch = 'fix/{key}' }`.
 
+Branch templates also accept `{type}` and `{topic}`. `Bug`, `Баг` and
+`Ошибка` map to `bugfix`; `Story`, `Task`, `История` and `Задача` to `feature`.
+`types` overrides exact Jira type names. Unknown types block creation
+when `{type}` is used. `topics` maps exact summaries to English phrases.
+For recurring patterns add a local function inside the project rule:
+
+```lua
+topic = function(issue)
+  if issue.summary:find('нулевое количество', 1, true) then
+    return 'Handle zero quantity'
+  end
+end,
+```
+
+The function receives `key`, `type` and `summary` after an exact lookup
+miss. Return a short English phrase or nil to use the summary. Keep the
+function fast and local. Tessera joins up to eight ASCII words with hyphens
+(60 characters max) and lowercases them. Non-ASCII or unusable suggestions
+ask for English input. There is no automatic translation service. Set
+`edit_topic = true` to edit every suggestion before preview.
+
 **Start task** shows the exact local commit, branch and path. **Back**
 cancels. **Create** rechecks the preview, reserves a new directory and
 creates a new branch there. Missing or moved bases and occupied names stop

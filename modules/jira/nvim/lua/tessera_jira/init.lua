@@ -154,13 +154,22 @@ render = function(s)
   button("Close", function() close(s) end)
   if s.start_task and s.mode == "issue" and s.detail and s.detail.key == s.selected then
     button("Start task", function()
-      local epoch, key, started = s.handoff_epoch, s.selected, s.revision
+      -- Keyboard geometry repaints the panel without replacing the issue.
+      local epoch, key, generation, detail = s.handoff_epoch, s.selected, s.generation, s.detail
       local function current()
-        return active == s and valid(s) and s.revision == started and not s.loading
+        return active == s and valid(s) and s.generation == generation and not s.loading
+          and s.mode == "issue" and s.detail == detail and not s.reader_fault
           and not s.transferring and s.handoff_epoch == epoch and s.selected == key
-          and vim.api.nvim_get_current_tabpage() == s.tab and not s.resize_pending
+          and vim.api.nvim_get_current_tabpage() == s.tab
       end
-      if current() then s.start_task(key, current, vim.deepcopy(s.origin)) end
+      if current() then
+        local fields = type(s.detail.fields) == "table" and s.detail.fields or {}
+        local kind = type(fields.issuetype) == "table" and fields.issuetype.name
+        s.start_task(key, current, vim.deepcopy(s.origin), {
+          type = type(kind) == "string" and kind or "",
+          summary = type(fields.summary) == "string" and fields.summary or "",
+        })
+      end
     end, not s.loading)
   end
   if draft.editable(s) then

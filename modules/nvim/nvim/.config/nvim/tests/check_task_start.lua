@@ -26,9 +26,9 @@ local resolve = dofile('lua/task_start.lua').configure(host, {
 })
 assert(not resolve(root .. '/other'))
 local start = assert(resolve(root))
-local function run(key, action, expected)
+local function run(key, action, expected, issue)
   notice, confirm = nil, action
-  start(key, function() return true end, { win = 999999 })
+  start(key, function() return true end, { win = 999999 }, issue)
   assert(vim.wait(10000, function() return notice ~= nil end), 'timeout')
   assert(notice:find(expected, 1, true), notice)
 end
@@ -45,6 +45,22 @@ run('DEMO-3', function(cb)
   cb('Create')
 end, 'Base moved')
 assert(not vim.uv.fs_stat(root .. '-DEMO-3'))
+sha = git(root, 'rev-parse', 'develop')
+start = dofile('lua/task_start.lua').configure(host, {
+  [root] = { base = 'develop', branch = '{type}/{key}-{topic}',
+    types = { Defect = 'bugfix' }, topics = { ['Нулевое количество'] = 'Fix zero quantity' } },
+})(root)
+run('DEMO-4', accept, 'Created', { type = 'Defect', summary = 'Нулевое количество' })
+assert(git(root .. '-DEMO-4', 'branch', '--show-current') == 'bugfix/DEMO-4-fix-zero-quantity')
+run('DEMO-5', accept, 'Created', { type = 'Story', summary = 'Add: payment / API!' })
+assert(git(root .. '-DEMO-5', 'branch', '--show-current') == 'feature/DEMO-5-add-payment-api')
+run('DEMO-6', accept, 'Configure branch type', { type = 'Unknown', summary = 'New task' })
+host.touch_input = function(opts, cb)
+  assert(opts.default == '')
+  cb('Handle empty cart')
+end
+run('DEMO-7', accept, 'Created', { type = 'Bug', summary = 'Пустая корзина' })
+assert(git(root .. '-DEMO-7', 'branch', '--show-current') == 'bugfix/DEMO-7-handle-empty-cart')
 assert(git(root, 'branch', '--show-current') == 'other')
 assert(git(root, 'status', '--short') == '?? dirty')
 vim.fn.delete(base, 'rf')

@@ -2,16 +2,27 @@
 local M, api, uv = {}, vim.api, vim.uv
 local busy = {}
 
-local function expand(template, key)
+local function expand(template, key, kind, topic)
   assert(type(template) == 'string' and template:find('{key}', 1, true),
     'Task names must include {key}')
-  return (template:gsub('{key}', key))
+  return (template:gsub('{key}', key):gsub('{type}', kind or 'feature'):gsub('{topic}', topic or 'demo'))
 end
 
-local function create(host, root, rule, key, current, origin)
+local function slug(value)
+  if type(value) ~= 'string' or #value > 2048 or value:find('[\128-\255]') then return end
+  local words, length = {}, 0
+  for word in value:lower():gmatch('[a-z0-9]+') do
+    if length + #word > 60 or #words == 8 then break end
+    words[#words+1], length = word, length + #word + 1
+  end
+  local result = table.concat(words, '-')
+  if result:find('[a-z]') then return result end
+end
+
+local function create(host, root, rule, key, current, origin, issue)
   if not current() or busy[root] then return end
   if not key:match('^[A-Za-z][A-Za-z0-9_]*%-%d+$') then vim.notify('Invalid issue key'); return end
-  local branch = expand(rule.branch, key)
+  local branch
   local target = rule.parent .. '/' .. expand(rule.folder, key)
   local env = vim.fn.environ()
   for name in pairs(env) do
@@ -52,6 +63,29 @@ local function create(host, root, rule, key, current, origin)
   end
   busy[root] = true
   thread = coroutine.create(function()
+    local kind, topic
+    if rule.branch:find('{type}', 1, true) then
+      kind = rule.types[issue.type]
+      if type(kind) ~= 'string' or not kind:match('^[a-z][a-z0-9_-]*$') then
+        error('Configure branch type for ' .. vim.fn.strtrans(issue.type ~= '' and issue.type or 'missing Jira type'), 0)
+      end
+    end
+    if rule.branch:find('{topic}', 1, true) then
+      local suggestion = rule.topics[issue.summary]
+      if not suggestion and rule.topic then
+        suggestion = rule.topic({ key = key, type = issue.type, summary = issue.summary })
+      end
+      topic = slug(suggestion or issue.summary)
+      if not topic or rule.edit_topic then
+        host.touch_input({ prompt = key .. ' · English topic', default = topic or '',
+          touch = true, submit = 'Preview' }, vim.schedule_wrap(resume))
+        local value = coroutine.yield()
+        if not value or not current() then return end
+        topic = slug(value)
+        if not topic then error('Enter a short English topic using ASCII letters', 0) end
+      end
+    end
+    branch = expand(rule.branch, key, kind, topic)
     local sha = inspect()
     if not current() or vim.o.columns < 16 then return end
     host.touch_select({ 'Back', 'Create' }, { touch = true, confirm = 'Create',
@@ -93,13 +127,19 @@ function M.configure(host, rules)
     local branch, folder = rule.branch or '{key}', rule.folder or (vim.fs.basename(root) .. '-{key}')
     assert(type(rule.base) == 'string' and rule.base:match('^[%w_][%w_./-]*$')
       and not rule.base:find('%.%.') and expand(branch, 'A-1'):match('^[%w_][%w_./-]*$')
+      and not folder:find('{type}', 1, true) and not folder:find('{topic}', 1, true)
       and expand(folder, 'A-1'):match('^[%w_][%w_.-]*$'), 'Invalid task rule for ' .. root)
-    projects[root] = { parent = parent, base = rule.base, branch = branch, folder = folder }
+    projects[root] = { parent = parent, base = rule.base, branch = branch, folder = folder,
+      types = vim.tbl_extend('force', { Bug = 'bugfix', Task = 'feature', Story = 'feature',
+        ['Баг'] = 'bugfix', ['Ошибка'] = 'bugfix', ['Задача'] = 'feature', ['История'] = 'feature' },
+        rule.types or {}), topics = vim.deepcopy(rule.topics or {}), topic = rule.topic, edit_topic = rule.edit_topic }
   end
   return function(root)
     local rule = projects[root]
     if rule then
-      return function(key, current, origin) create(host, root, rule, key, current, origin) end
+      return function(key, current, origin, issue)
+        create(host, root, rule, key, current, origin, issue or { type = '', summary = '' })
+      end
     end
   end
 end

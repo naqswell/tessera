@@ -228,6 +228,8 @@ alongside `jira` in the bundle options. With a committed local `main`,
 open **DEMO-1 → Start task** and inspect `demo/DEMO-1`. **Back** cancels;
 **Create** makes a separate checkout. Remove the rule and restart to hide
 the action. This does not prepare a handoff or change the panel's binding.
+For a type and title suffix, use `branch = '{type}/{key}-{topic}'`.
+The fixture's `Task` type maps to `feature` by default.
 
 ## Mobile project handoff
 
