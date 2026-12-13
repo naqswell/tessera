@@ -1,7 +1,14 @@
--- Run inside the temporary full installation with two tracked, unstaged edits.
-local api = vim.api
-local function check()
-  vim.o.columns, vim.o.lines = 49, 27
+-- Attach a phone-sized UI to the temporary full installation. A bare
+-- headless session deliberately does not create the mobile layout.
+local child = vim.fn.jobstart({ arg[1], '--embed', '--headless', '-i', 'NONE' }, { rpc = true })
+local function rpc(method, ...) return vim.rpcrequest(child, method, ...) end
+local ok, err = pcall(function()
+  rpc('nvim_ui_attach', 49, 27, { rgb = true })
+  assert(vim.wait(5000, function()
+    return rpc('nvim_exec_lua', 'return AgentLayout ~= nil and AgentLayout.state() ~= nil', {})
+  end, 20), 'Mobile layout did not start')
+  rpc('nvim_exec_lua', [[
+  local api = vim.api
   AgentLayout.git('working', nil, vim.fn.getcwd())
   assert(vim.wait(5000, function()
     local s = AgentLayout.state()
@@ -24,7 +31,8 @@ local function check()
   tap('file_list')
   assert(not s.changes.index and not s.toolbar and api.nvim_win_get_height(s.win) == height)
   assert(api.nvim_win_get_cursor(s.win)[1] == 4, 'Lost file position on return')
-end
-local ok, err = xpcall(check, debug.traceback)
-if not ok then print(err); vim.cmd('cquit 1') end
-vim.cmd('qa!')
+  ]], {})
+end)
+pcall(rpc, 'nvim_command', 'qa!')
+vim.fn.jobstop(child)
+if not ok then error(err) end

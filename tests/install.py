@@ -73,9 +73,8 @@ with tempfile.TemporaryDirectory(prefix="Tessera test ") as directory:
     subprocess.run(["git", "add", "."], cwd=project, check=True)
     for path in files:
         path.write_text("after\n")
-    env["TESSERA_CHANGES_CHECK"] = str(root / "tests/changes.lua")
-    subprocess.run([current / "bin/tessera", "--headless", "-i", "NONE", "-c",
-                    "lua vim.schedule(function() dofile(vim.env.TESSERA_CHANGES_CHECK) end)"],
+    subprocess.run(["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l",
+                    root / "tests/changes.lua", current / "bin/tessera"],
                    cwd=project, env=env, timeout=30, check=True)
     env.update(TESSERA_TEST_UI_CORE=str(root / "shared/ui-core"),
                TESSERA_TEST_PRESENTATION=str(root / "shared/nvim-presentation"),
